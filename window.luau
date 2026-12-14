@@ -265,6 +265,9 @@ local function ago(seconds)
 	return math.floor(seconds / 86400) .. "d ago"
 end
 
+-- The pane focused last outside the panel (see model).
+local lastFocused = nil
+
 -- omp session ids by title, from the history: how an open pane is matched to
 -- its session file.
 local function idsByTitle()
@@ -284,7 +287,10 @@ local function model(cx)
 		sessionNames[session.id] = session.name
 		sessionCount += 1
 	end
+	-- The session you're on is the pane focused last outside the panel: a
+	-- press on the panel focuses it, and must not change the view mid-click.
 	local focused = cx.session:focused()
+	if focused and focused ~= slotPane then lastFocused = focused end
 	local rows = {}
 	local live = {}
 	local openTitles = {}
@@ -312,7 +318,7 @@ local function model(cx)
 				said = oneLine(agent.last_message, 240),
 				session = if sessionCount > 1 and tab then sessionNames[tab.session] else nil,
 				parked = info ~= nil and info.parked == true,
-				here = agent.pane == focused,
+				here = agent.pane == lastFocused,
 				since = mark and mark.since,
 			})
 		end
@@ -773,9 +779,16 @@ tern.on("canvas_action", function(ev, cx)
 end)
 
 tern.on("window_start", function(_cx) soon() end)
-for _, name in { "focus", "tab_created", "tab_closed", "pane_created", "pane_closed", "session_ended", "title", "cwd" } do
+for _, name in { "tab_created", "tab_closed", "pane_created", "pane_closed", "session_ended", "title", "cwd" } do
 	tern.on(name, function(_ev, _cx) soon() end)
 end
+-- Pressing a row focuses the panel first. Redrawing then would replace the
+-- row between press and release and swallow the click; nothing changes when
+-- the panel itself takes focus, so skip it.
+tern.on("focus", function(ev, _cx)
+	if ev.pane ~= nil and ev.pane == slotPane then return end
+	soon()
+end)
 
 tern.on("agent_state", function(ev, _cx)
 	local key = paneKey(ev.pane)
