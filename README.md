@@ -1,20 +1,46 @@
-# omp Sessions
+# omp Sessions 🛰️
 
-A [Tern](https://docs.stencil.so/tern/) sidebar that lists your [omp](https://omp.sh) sessions instead of your worktrees. Click a session to jump to it.
+**Mission control for your [omp](https://omp.sh) agents, right in [Tern](https://docs.stencil.so/tern/).**
 
-- **Needs you · Working · Idle**: every omp session running in the window, grouped by state, with its title, last message and how long it has been in that state.
-- **Later**: sessions you set aside to come back to. They stay there, open or closed, until you bring them back.
-- **Closed**: omp sessions from the last 7 days whose tab is closed. Click one to reopen it in a new tab (`omp --resume`).
-- The sidebar follows you from tab to tab on the left edge and remembers its width. Every section folds from its heading.
+Six agents, six tabs, and one of them has been quietly waiting for a "y/n" for twenty minutes. omp Sessions is a sidebar that keeps every session in view: who's working, who's stuck waiting for you, who's done, and the ones you swore you'd come back to.
+
+<p align="center">
+  <img src="docs/hero.png" alt="The omp Sessions sidebar: sessions grouped into Needs you, Working, Idle, Later and Closed" width="454">
+</p>
+
+## What you get
+
+- 🙋 **Needs you**: agents waiting on an answer float to the top, so nobody sits there blinking at a prompt.
+- ⚙️ **Working · Idle**: each session's title, its last words and how long it has been at it. A ✓ means it finished, a ⚠ means it didn't.
+- 🔖 **Later**: set a session aside and it stays put, open or closed, until you're ready for it.
+- 🗃️ **Closed**: sessions from the last week whose tab you closed. Click one and it comes back in a new tab (`omp --resume`).
+- 👉 **Click to jump**: click any row to go straight to its tab, in any Tern session.
+- 🧲 **It follows you**: the sidebar sticks to the left edge of whatever tab you're in and remembers how wide you like it.
+
+## Save it for later
+
+Right-click a session and choose **Save for later**, or press **⌥⇧⌘L** in the session itself. It moves to **Later** and stays there, even after you close its tab, until you choose **Back to active**.
+
+<p align="center">
+  <img src="docs/menu.png" alt="Right-clicking a session shows Go to session, Save for later and Copy" width="454">
+</p>
+
+## Fold what you don't need
+
+Every section folds from its heading. Tuck Idle and Closed away and keep your eyes on what's moving.
+
+<p align="center">
+  <img src="docs/folded.png" alt="The sidebar with Idle and Closed folded" width="454">
+</p>
 
 ## Shortcuts
 
 | Keys | What it does |
 | --- | --- |
 | ⌥⇧⌘O | Show or hide the sidebar |
-| ⌥⇧⌘L | Save the session in the focused pane for later, or bring it back |
+| ⌥⇧⌘L | Save the session you're in for later, or bring it back |
 
-Right-click a row for **Go to session**, **Reopen in a new tab**, **Save for later** and **Back to active**.
+Right-click any row for **Go to session**, **Reopen in a new tab**, **Save for later** and **Back to active**.
 
 ## Install
 
@@ -22,9 +48,11 @@ Right-click a row for **Go to session**, **Reopen in a new tab**, **Save for lat
 tern plugin install github.com/Akshay-patel7/tern-omp-sessions
 ```
 
-Update with the same command plus `--force`. Remove with `tern plugin remove omp-sessions`.
+Then press **⌥⇧⌘O**. Update with the same command plus `--force`. Remove with `tern plugin remove omp-sessions`.
 
-To work on it, clone the repository and link the folder; Tern reloads the plugin whenever you save a file:
+### Hacking on it
+
+Clone the repository and link the folder. Tern reloads the plugin every time you save a file:
 
 ```sh
 git clone https://github.com/Akshay-patel7/tern-omp-sessions.git && tern plugin link tern-omp-sessions
@@ -32,19 +60,19 @@ git clone https://github.com/Akshay-patel7/tern-omp-sessions.git && tern plugin 
 
 ## How it works
 
-It is a window-only Tern plugin (`window.luau`, `styles.css`):
+It is a window-only Tern plugin: `window.luau` and `styles.css`, with no build step.
 
-- Running sessions come from Tern's `cx.agents:list()`, and their state changes from the `agent_state` and `agent_finished` events.
-- Closed and Later sessions come from omp's session files in `~/.omp/agent/sessions/`. The first two lines of each file hold its title, id and folder. The plugin reads them again every minute and whenever an omp session starts or exits.
-- An open tab is matched to its session file by title.
-- Later marks and state timers are kept in the plugin's `kv.json` under Tern's plugin data folder.
+- **Running sessions** come from Tern's `cx.agents:list()`, and their changes from the `agent_state` and `agent_finished` events.
+- **Closed and Later sessions** come from omp's own session files in `~/.omp/agent/sessions/`, where the first two lines hold each session's title, id and folder. They are read again every minute and whenever an omp session starts or exits.
+- **Matching tabs to sessions**: a tab is matched to its session file by title.
+- **Storage**: Later marks and state timers are kept in the plugin's `kv.json`.
 
-**Limits**
+### Known limits
 
 - Two sessions with exactly the same title can't be told apart.
-- A session can be saved for later only once omp has named it, which happens after its first reply.
-- Folded sections open again when the sidebar is hidden or Tern restarts.
+- omp names a session after its first reply, and a session can't be saved for later until then.
+- Folded sections open again when you hide the sidebar or restart Tern.
 
 ## License
 
-MIT. The follow-the-tab and sizing logic is adapted from [Overseer](https://github.com/mmnavarr/overseer) (MIT); see [LICENSE](LICENSE).
+MIT. The code that makes the sidebar follow you between tabs is adapted from [Overseer](https://github.com/mmnavarr/overseer) (MIT); see [LICENSE](LICENSE). The screenshots show made-up sessions.
