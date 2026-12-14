@@ -1,0 +1,178 @@
+/* omp Sessions: a narrow sidebar. Tern's agent row is one line built for a
+   full pane, so here it becomes a small grid:
+     glyph  title (two lines at most)   timer
+            where it runs (only when sessions differ)
+            last message (one line)
+   Everything is scoped under the panel's root role. */
+
+[data-role='omp-sessions.panel'] {
+  gap: 14px;
+  min-width: 0;
+  padding: 4px 2px 12px;
+  color: var(--t1);
+  font: 400 13px/18px var(--sans);
+}
+
+/* Header: "Sessions" over a quiet summary line. */
+[data-role='omp-sessions.header'] {
+  padding: 2px 8px 0;
+}
+[data-role='omp-sessions.title'] {
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--t1);
+}
+[data-role='omp-sessions.subtitle'] {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--t3);
+}
+[data-role='omp-sessions.empty'] {
+  padding: 0 8px;
+  color: var(--t3);
+}
+
+/* Section heads: small caps label, count beside it, no indented body rule. */
+[data-role='omp-sessions.panel'] .sf-section-head {
+  gap: 6px;
+  padding: 0 8px 4px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+[data-role='omp-sessions.panel'] .sf-section-head .sf-t-num {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--t4);
+  font-variant-numeric: tabular-nums;
+}
+/* Every section folds from its head; the chevron sits quietly beside the label. */
+[data-role='omp-sessions.panel'] .sf-section-head .sf-chev {
+  color: var(--t4);
+}
+[data-role='omp-sessions.panel'] .sf-section-head:hover .sf-chev {
+  color: var(--t2);
+}
+[data-role='omp-sessions.panel'] .sf-section-body {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+  box-shadow: none;
+}
+
+/* Rows. */
+/* Tern separates stacked agent rows with rules; hover and spacing do that here. */
+[data-role='omp-sessions.panel'] .sf-agent {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border: none;
+  box-shadow: none;
+  border-radius: 7px;
+  transition: background-color 120ms ease;
+}
+[data-role='omp-sessions.panel'] .sf-agent:hover {
+  background: var(--l1);
+}
+
+[data-role='omp-sessions.panel'] .sf-agent-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: start;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 8px;
+  border: none;
+}
+
+[data-role='omp-sessions.panel'] .sf-agent-g {
+  grid-column: 1;
+  grid-row: 1;
+  margin-top: 1px;
+}
+
+[data-role='omp-sessions.panel'] .sf-agent-name {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: 500;
+  color: var(--t1);
+}
+
+[data-role='omp-sessions.panel'] .sf-agent-stats {
+  grid-column: 3;
+  grid-row: 1;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--t3);
+  font-variant-numeric: tabular-nums;
+}
+/* The model chip repeats on every row; the timer is what matters here. */
+[data-role='omp-sessions.panel'] .sf-agent-stats .model {
+  display: none;
+}
+
+/* Where it runs: plain quiet text, not a chip. */
+[data-role='omp-sessions.panel'] .sf-agent-row > .sf-badge {
+  grid-column: 2 / 4;
+  justify-self: start;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--t3);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+[data-role='omp-sessions.panel'] .sf-agent-task {
+  grid-column: 2 / 4;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--t3);
+}
+
+/* The session in the tab you're looking at. */
+[data-role='omp-sessions.panel'] [data-role='omp-sessions.here'] {
+  background: var(--raise);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* Closed sessions: one-line titles, quieter, no status ring. */
+[data-role='omp-sessions.closed'] .sf-agent-row {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+[data-role='omp-sessions.closed'] .sf-agent-name {
+  -webkit-line-clamp: 1;
+  font-weight: 400;
+  color: var(--t2);
+}
+[data-role='omp-sessions.closed'] .sf-agent-g {
+  visibility: hidden;
+}
+[data-role='omp-sessions.closed']:hover .sf-agent-name {
+  color: var(--t1);
+}

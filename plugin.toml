@@ -1,0 +1,8 @@
+schema = 1
+id = "omp-sessions"
+name = "omp Sessions"
+version = "0.1.0"
+description = "A side panel listing every running omp session, with its state. Click one to jump to it."
+icon = "sparkle"
+window = "window.luau"
+styles = ["styles.css"]
