@@ -160,6 +160,18 @@
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
+/* Sessions with no prompt yet: a quieter title and ring. */
+[data-role='omp-sessions.fresh'] .sf-agent-name {
+  font-weight: 400;
+  color: var(--t2);
+}
+[data-role='omp-sessions.fresh'] .sf-agent-g {
+  opacity: 0.6;
+}
+[data-role='omp-sessions.fresh']:hover .sf-agent-name {
+  color: var(--t1);
+}
+
 /* Closed sessions: one-line titles, quieter, no status ring. */
 [data-role='omp-sessions.closed'] .sf-agent-row {
   padding-top: 5px;

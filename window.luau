@@ -304,7 +304,9 @@ local function model(cx)
 			local fullTitle = info and oneLine(info.title, 200)
 			if fullTitle then openTitles[fullTitle] = true end
 			local title = info and oneLine(info.title, 80)
-			if not title or title == "omp" then title = basename(cwd) or "omp" end
+			local untitled = not title or title == "omp"
+			if untitled then title = basename(cwd) or "omp" end
+			local said = oneLine(agent.last_message, 240)
 			local tab = info and info.tab and tabs[info.tab]
 			local id = fullTitle and titleIds[fullTitle]
 			table.insert(rows, {
@@ -315,7 +317,9 @@ local function model(cx)
 				state = agent.state,
 				result = mark and mark.result,
 				folder = basename(cwd),
-				said = oneLine(agent.last_message, 240),
+				said = said,
+				-- No prompt yet: omp names a session after its first reply.
+				fresh = untitled and not said and agent.state ~= "working" and agent.state ~= "waiting_input",
 				session = if sessionCount > 1 and tab then sessionNames[tab.session] else nil,
 				parked = info ~= nil and info.parked == true,
 				here = agent.pane == lastFocused,
@@ -357,12 +361,14 @@ end
 local GROUPS = {
 	{ key = "waiting", head = "Needs you", oldestFirst = true },
 	{ key = "working", head = "Working", oldestFirst = true },
+	{ key = "new", head = "New", oldestFirst = false },
 	{ key = "idle", head = "Idle", oldestFirst = false },
 }
 
-local function groupOf(state)
-	if state == "waiting_input" then return "waiting" end
-	if state == "working" then return "working" end
+local function groupOf(row)
+	if row.state == "waiting_input" then return "waiting" end
+	if row.state == "working" then return "working" end
+	if row.fresh then return "new" end
 	return "idle"
 end
 
@@ -382,7 +388,9 @@ end
 local function agentRow(row, now, showFolder)
 	local elapsed = row.since and math.max(0, now - row.since) * 1000
 	local status, stats
-	if row.state == "working" then
+	if row.fresh then
+		status = "idle"
+	elseif row.state == "working" then
 		status, stats = "running", elapsed and { age = elapsed }
 	elseif row.state == "waiting_input" then
 		status, stats = "pending", elapsed and { age = elapsed }
@@ -403,12 +411,13 @@ local function agentRow(row, now, showFolder)
 		table.insert(menu, "-")
 		table.insert(menu, laterItem(row))
 	end
+	local role = if row.here then "omp-sessions.here" elseif row.fresh then "omp-sessions.fresh" else "omp-sessions.row"
 	return ui.node("agent", {
 		key = string.format("%.0f", row.pane),
-		role = if row.here then "omp-sessions.here" else "omp-sessions.row",
-		name = row.title,
+		role = role,
+		name = if row.fresh then "New session" else row.title,
 		badges = if #where > 0 then { { text = table.concat(where, " · ") } } else nil,
-		task = row.said,
+		task = if row.fresh then "Ready for a prompt" else row.said,
 		status = status,
 		stats = stats,
 		actions = { click = go, menu = menu },
@@ -454,12 +463,14 @@ local function sharedFolder(data)
 end
 
 local function header(data, shared)
-	local live = #data.open
-	local summary = if live == 1 then "1 open" else live .. " open"
+	local live, fresh = 0, 0
 	local saved = #data.laterClosed
 	for _, row in data.open do
 		if row.later then saved += 1 end
+		if row.fresh then fresh += 1 else live += 1 end
 	end
+	local summary = if live == 1 then "1 open" else live .. " open"
+	if fresh > 0 then summary ..= " · " .. fresh .. " new" end
 	if saved > 0 then summary ..= " · " .. saved .. " for later" end
 	local sub = if shared then shared .. " · " .. summary else summary
 	return ui.node("col", { key = "header", role = "omp-sessions.header", gap = "none" }, {
@@ -469,13 +480,13 @@ local function header(data, shared)
 end
 
 local function render(data, now)
-	local buckets = { waiting = {}, working = {}, idle = {} }
+	local buckets = { waiting = {}, working = {}, idle = {}, new = {} }
 	local saved = {}
 	for _, row in data.open do
 		if row.later then
 			table.insert(saved, row)
 		else
-			table.insert(buckets[groupOf(row.state)], row)
+			table.insert(buckets[groupOf(row)], row)
 		end
 	end
 	for _, row in data.laterClosed do table.insert(saved, row) end
