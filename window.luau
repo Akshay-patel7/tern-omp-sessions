@@ -162,7 +162,7 @@ local HISTORY_DAYS = 7
 local HISTORY_SHOWN = 40
 local HISTORY_REFRESH_MS = 60000
 local history = {}
-local scanning, lastScan = false, -math.huge
+local scanning, scanPending, lastScan = false, false, -math.huge
 
 -- Sessions you set aside to come back to: omp session id → when you marked
 -- it (os.time()). A mark follows the session, not its tab: it stays when the
@@ -233,7 +233,11 @@ end
 local soon -- defined below; a finished scan redraws
 
 local function scan()
-	if scanning then return end
+	-- A new title can arrive after the running scan already read that file.
+	if scanning then
+		scanPending = true
+		return
+	end
 	local home = tern.getenv("HOME")
 	if not home then return end
 	scanning, lastScan = true, tern.now()
@@ -249,6 +253,10 @@ local function scan()
 			if parsed then history = list else warn("parse sessions", list) end
 		else
 			warn("scan sessions", result.stderr)
+		end
+		if scanPending then
+			scanPending = false
+			scan()
 		end
 		soon()
 	end)
@@ -833,9 +841,30 @@ tern.on("canvas_action", function(ev, cx)
 end)
 
 tern.on("window_start", function(_cx) soon() end)
-for _, name in { "tab_created", "tab_closed", "pane_created", "pane_closed", "session_ended", "title", "cwd" } do
+for _, name in { "tab_created", "tab_closed", "pane_created", "pane_closed", "session_ended", "cwd" } do
 	tern.on(name, function(_ev, _cx) soon() end)
 end
+-- omp can name or rename a session before or after it goes idle. Refresh
+-- missing IDs at either point, without scanning for every working spinner.
+local function refreshTitle(title)
+	local name = oneLine(title, 200)
+	if not name or name == "omp" then return end
+	for _, entry in history do
+		if entry.title == name then return end
+	end
+	scan()
+end
+
+tern.on("title", function(ev, cx)
+	for _, agent in cx.agents:list() do
+		if agent.pane == ev.pane and agent.state == "idle" then
+			refreshTitle(ev.title)
+			break
+		end
+	end
+	soon()
+end)
+
 -- Pressing a row focuses the panel first. Redrawing then would replace the
 -- row between press and release and swallow the click; nothing changes when
 -- the panel itself takes focus, so skip it.
@@ -844,10 +873,15 @@ tern.on("focus", function(ev, _cx)
 	soon()
 end)
 
-tern.on("agent_state", function(ev, _cx)
+tern.on("agent_state", function(ev, cx)
 	local key = paneKey(ev.pane)
 	-- An agent coming or going may be a session the history doesn't list yet.
-	if ev.old == nil or ev.new == "exited" then scan() end
+	if ev.old == nil or ev.new == "exited" then
+		scan()
+	elseif ev.new == "idle" then
+		local info = cx.session:pane(ev.pane)
+		if info then refreshTitle(info.title) end
+	end
 	if ev.new == "exited" then
 		marks[key] = nil
 	else
