@@ -153,16 +153,15 @@ local function slot(cx)
 	return slotPane
 end
 
--- Recent omp sessions on disk, newest first: { id, path, title, cwd, mtime }.
--- omp writes each session to ~/.omp/agent/sessions/<folder>/<time>_<id>.jsonl
--- and keeps its title on the first line (padded, so it can be rewritten in
--- place) and its id and folder on the session line after it. A session whose
--- title no open pane shows is listed under Closed, to reopen with --resume.
+-- Only Closed is age/size limited. Read open and saved sessions independently.
 local HISTORY_DAYS = 7
 local HISTORY_SHOWN = 40
 local HISTORY_REFRESH_MS = 60000
-local history = {}
+local history, byId, paneIds = {}, {}, {}
 local scanning, scanPending, lastScan = false, false, -math.huge
+-- Keep an explicit move visible for a week even when the file itself is older.
+local moved = tern.kv.get("moved")
+if type(moved) ~= "table" then moved = {} end
 
 -- Sessions you set aside to come back to: omp session id → when you marked
 -- it (os.time()). A mark follows the session, not its tab: it stays when the
@@ -176,92 +175,95 @@ local function setLater(id, on)
 	tern.kv.set(LATER_KEY, later)
 end
 
--- Prints `mtime<TAB>path<TAB>line 1<TAB>line 2` per session file changed in
--- the last $2 days, newest first, then the same for the files of the session
--- ids after it (the Later ones, however old). JSON lines carry no raw tabs or
--- newlines.
-local SCAN = [[
-dir=$1
-days=$2
-shift 2
-[ -d "$dir" ] || exit 0
-tab=$(printf '\t')
-emit() {
-  while IFS="$tab" read -r mtime file; do
-    printf '%s\t%s\t' "$mtime" "$file"
-    head -n 2 "$file" | tr '\n' '\t'
-    printf '\n'
-  done
-}
-find "$dir" -maxdepth 2 -name '*.jsonl' -mtime "-$days" -exec stat -f "%m${tab}%N" {} + 2>/dev/null \
-  | sort -rn | head -n 300 | emit
-for id in "$@"; do
-  find "$dir" -maxdepth 2 -name "*_$id.jsonl" -exec stat -f "%m${tab}%N" {} + 2>/dev/null | emit
-done
-]]
-
-local function parseHistory(stdout)
-	local list = {}
-	local seen = {}
-	for line in string.gmatch(stdout, "[^\n]+") do
-		local fields = string.split(line, "\t")
-		local mtime, path = tonumber(fields[1]), str(fields[2])
-		local title, id, cwd
-		for i = 3, 4 do
-			local raw = fields[i]
-			if raw and raw ~= "" then
-				local ok, entry = pcall(tern.json.decode, raw)
-				if ok and type(entry) == "table" then
-					if entry.type == "title" then
-						title = oneLine(entry.title, 200)
-					elseif entry.type == "session" then
-						id, cwd = str(entry.id), str(entry.cwd)
-					end
-				end
-			end
-		end
-		-- Untitled sessions are ones closed before omp named them: nothing to go back to.
-		if mtime and path and id and title and not seen[id] then
-			seen[id] = true
-			table.insert(list, { id = id, path = path, title = title, cwd = cwd, mtime = mtime })
-		end
-	end
-	table.sort(list, function(a, b) return a.mtime > b.mtime end)
-	return list
-end
-
 local soon -- defined below; a finished scan redraws
 
+local function isOmp(cx, agent)
+	if agent.state == "exited" or agent.kind ~= "agent" then return false end
+	-- A shell running omp still has program = "zsh". Other chat blocks can
+	-- report the same states as omp but don't own an omp surface.
+	local surface = cx.session:surface(agent.pane, { nodes = 1 })
+	local role = surface and surface.surface and str(surface.surface.role)
+	return role ~= nil and string.sub(role, 1, 4) == "omp."
+end
+
+local function liveAgent(cx, pane)
+	for _, agent in cx.agents:list() do
+		if agent.pane == pane and isOmp(cx, agent) then return agent end
+	end
+	return nil
+end
+
+local function installHistory(stdout)
+	local result = tern.json.decode(stdout)
+	local index = {}
+	for _, entry in result.history do
+		entry.title = oneLine(entry.title, 200)
+		entry.cwd = str(entry.cwd)
+		index[entry.id] = entry
+	end
+	history, byId, paneIds = result.history, index, result.panes
+end
+
+-- A title event can arrive before omp creates or rewrites the header. Coalesce
+-- events, then retry only the affected pane, never guess an ID from its title.
+local expected, afterScan, retryTimer = {}, nil, nil
 local function scan()
-	-- A new title can arrive after the running scan already read that file.
 	if scanning then
 		scanPending = true
 		return
 	end
 	local home = tern.getenv("HOME")
 	if not home then return end
-	scanning, lastScan = true, tern.now()
-	local argv = { "/bin/sh", "-c", SCAN, "sh", home .. "/.omp/agent/sessions", tostring(HISTORY_DAYS) }
-	for id in later do
-		-- Ids go into a find pattern: omp's are UUIDs, so anything else is skipped.
-		if string.match(id, "^[%w%-]+$") then table.insert(argv, id) end
+	local cutoff = os.time() - HISTORY_DAYS * 86400
+	local keep = { version = 1 } -- force a JSON object even with no saved ids
+	for id in later do keep[id] = true end
+	local pruned = false
+	for id, when in moved do
+		if when >= cutoff then keep[id] = true else moved[id], pruned = nil, true end
 	end
-	local ok, err = pcall(tern.process.run, argv, { timeout_ms = 10000 }, function(result, _cx)
+	if pruned then tern.kv.set("moved", moved) end
+	scanning, lastScan = true, tern.now()
+	local argv = { "/usr/bin/perl", "sessions.pl", home .. "/.omp/agent/sessions", tostring(cutoff) }
+	local opts = { timeout_ms = 10000, stdin = tern.json.encode(keep) }
+	local ok, err = pcall(tern.process.run, argv, opts, function(result, cx)
 		scanning = false
+		local parsed, problem
 		if result.status == 0 then
-			local parsed, list = pcall(parseHistory, result.stdout)
-			if parsed then history = list else warn("parse sessions", list) end
+			parsed, problem = pcall(installHistory, result.stdout)
+			if not parsed then warn("parse sessions", problem) end
 		else
 			warn("scan sessions", result.stderr)
 		end
 		if scanPending then
 			scanPending = false
 			scan()
+		elseif cx then
+			local action = afterScan
+			afterScan = nil
+			if action then
+				if parsed then action(cx) else cx:toast("error", "Couldn't verify the session", "Please try again.") end
+			end
+			local retry = false
+			for key, request in expected do
+				local entry = byId[paneIds[key]]
+				if (entry and entry.title == request.title) or request.left == 0 then
+					expected[key] = nil
+				else
+					request.left -= 1
+					retry = true
+				end
+			end
+			if retry and not retryTimer then
+				retryTimer = tern.timer(600, function()
+					retryTimer = nil
+					if next(expected) then scan() end
+				end)
+			end
 		end
 		soon()
 	end)
 	if not ok then
-		scanning = false
+		scanning, afterScan = false, nil
 		warn("scan sessions", err)
 	end
 end
@@ -276,18 +278,26 @@ end
 -- The pane focused last outside the panel (see model).
 local lastFocused = nil
 
--- omp session ids by title, from the history: how an open pane is matched to
--- its session file.
-local function idsByTitle()
-	local ids = {}
-	for _, entry in history do ids[entry.title] = entry.id end
-	return ids
+-- External `tern close` can remove a pane without a pane_closed or
+-- agent_finished event. Check only while the sidebar has live rows. A missing
+-- pane needs a layout pass too: it may have left the panel alone in its tab.
+local visibleAgents, watching
+local function checkPanes(cx)
+	watching = false
+	if not cx or not wantPanel or not next(visibleAgents) then return end
+	for key in visibleAgents do
+		if not cx.session:pane(tonumber(key)) then
+			paneIds[key], expected[key] = nil, nil
+			soon()
+			scan()
+			return
+		end
+	end
+	watching = true
+	tern.timer(1000, checkPanes)
 end
 
--- Rows for every live omp agent in the window (every session included), the
--- recent sessions on disk that no open pane shows, and the Later ones of those.
 local function model(cx)
-	local titleIds = idsByTitle()
 	local tabs = {}
 	for _, tab in cx.session:tabs() do tabs[tab.id] = tab end
 	local sessionNames, sessionCount = {}, 0
@@ -301,22 +311,21 @@ local function model(cx)
 	if focused and focused ~= slotPane then lastFocused = focused end
 	local rows = {}
 	local live = {}
-	local openTitles = {}
+	local openIds = {}
 	for _, agent in cx.agents:list() do
-		if agent.state ~= "exited" then
+		if isOmp(cx, agent) then
 			local key = paneKey(agent.pane)
 			local mark = marks[key]
 			live[key] = true
 			local info = cx.session:pane(agent.pane)
 			local cwd = str(agent.cwd) or (info and str(info.cwd)) or ""
-			local fullTitle = info and oneLine(info.title, 200)
-			if fullTitle then openTitles[fullTitle] = true end
+			local id = paneIds[key]
+			if id then openIds[id] = true end
 			local title = info and oneLine(info.title, 80)
 			local untitled = not title or title == "omp"
 			if untitled then title = basename(cwd) or "omp" end
 			local said = oneLine(agent.last_message, 240)
 			local tab = info and info.tab and tabs[info.tab]
-			local id = fullTitle and titleIds[fullTitle]
 			table.insert(rows, {
 				pane = agent.pane,
 				id = id,
@@ -335,6 +344,11 @@ local function model(cx)
 			})
 		end
 	end
+	visibleAgents = live
+	if not watching and next(live) then
+		watching = true
+		tern.timer(1000, checkPanes)
+	end
 	-- Forget marks of agents that are gone.
 	local pruned = false
 	for key in marks do
@@ -344,25 +358,30 @@ local function model(cx)
 		end
 	end
 	if pruned then saveMarks() end
-	local closed, laterClosed, hidden = {}, {}, 0
+	local closed, laterClosed = {}, {}
 	local oldest = os.time() - HISTORY_DAYS * 86400
 	for _, entry in history do
-		if not openTitles[entry.title] then
+		if not openIds[entry.id] then
 			local row = {
-				id = entry.id, title = entry.title, folder = basename(entry.cwd), mtime = entry.mtime,
+				id = entry.id, title = entry.title, folder = basename(entry.cwd),
+				mtime = math.max(entry.mtime, moved[entry.id] or 0),
 				later = later[entry.id],
 			}
 			if row.later then
 				table.insert(laterClosed, row)
-			elseif entry.mtime < oldest then
-				-- Read only because it was Later until a moment ago.
-			elseif #closed < HISTORY_SHOWN then
+			elseif row.mtime >= oldest then
 				table.insert(closed, row)
-			else
-				hidden += 1
 			end
 		end
 	end
+	if next(moved) then
+		table.sort(closed, function(a, b)
+			if a.mtime == b.mtime then return a.id < b.id end
+			return a.mtime > b.mtime
+		end)
+	end
+	local hidden = math.max(#closed - HISTORY_SHOWN, 0)
+	for i = #closed, HISTORY_SHOWN + 1, -1 do closed[i] = nil end
 	return { open = rows, closed = closed, laterClosed = laterClosed, hidden = hidden }
 end
 
@@ -419,14 +438,11 @@ local function agentRow(row, now, showFolder)
 		table.insert(menu, "-")
 		table.insert(menu, laterItem(row))
 	end
-	-- Closing ends omp's process, so it is offered only between turns; the
-	-- row lands in Closed and reopens with --resume. A blank session has
-	-- nothing to resume, so it just closes.
-	if row.state ~= "working" and row.state ~= "waiting_input" then
-		if not row.id then table.insert(menu, "-") end
+	-- A pane without a verified history file has no way back.
+	if row.id and row.state == "idle" then
 		table.insert(menu, {
-			id = "close=" .. string.format("%.0f", row.pane),
-			label = if row.fresh then "Close session" else "Move to closed",
+			id = "close=" .. paneKey(row.pane) .. ":" .. row.id,
+			label = "Move to closed",
 		})
 	end
 	local role = if row.here then "omp-sessions.here" elseif row.fresh then "omp-sessions.fresh" else "omp-sessions.row"
@@ -595,7 +611,7 @@ local function pin(cx, tab)
 	if not target then return end
 	if from then
 		local current = leftShare(cx, from, pane)
-		if current and math.abs(current - share) > 0.01 then
+		if current and current < 1 and math.abs(current - share) > 0.01 then
 			share = math.clamp(current, 0.12, 0.5)
 			tern.kv.set("panel-share", share)
 		end
@@ -704,17 +720,32 @@ local function shellQuote(text)
 	return "'" .. string.gsub(text, "'", "'\\''") .. "'"
 end
 
--- Opens a closed session again in a new tab of the current session. Its row
--- moves up to the open groups once the pane shows its title.
+local function available(cx, entry)
+	if not entry or not tern.fs.exists(entry.path) then
+		cx:toast("error", "Session file unavailable", "Refresh the sidebar and try again.")
+		scan()
+		return false
+	end
+	if not entry.cwd or entry.cwd:sub(1, 1) ~= "/" or not tern.fs.exists(entry.cwd .. "/.") then
+		cx:toast("error", "Project folder unavailable", entry.cwd or "This session has no saved project folder.")
+		return false
+	end
+	return true
+end
+
 local function resume(cx, id)
-	for _, entry in history do
-		if entry.id == id then
-			local cwd = if entry.cwd and tern.fs.exists(entry.cwd) then entry.cwd else nil
-			local pane = cx.layout:new_tab({ cwd = cwd, command = "omp --resume " .. shellQuote(entry.path) })
-			if not pane then cx:toast("error", "Couldn't reopen the session", entry.title) end
+	for key, current in paneIds do
+		if current == id and liveAgent(cx, tonumber(key)) then
+			go(cx, tonumber(key))
 			return
 		end
 	end
+	local entry = byId[id]
+	if not available(cx, entry) then return end
+	-- Tern silently falls back to another cwd if the directory vanishes at spawn.
+	local command = "cd -- " .. shellQuote(entry.cwd) .. " && exec omp --resume " .. shellQuote(entry.path)
+	local pane = cx.layout:new_tab({ cwd = entry.cwd, command = command })
+	if not pane then cx:toast("error", "Couldn't reopen the session", entry.title) end
 end
 
 local function toggle(cx)
@@ -752,17 +783,14 @@ tern.command({
 local function toggleLaterFocused(cx)
 	local pane = cx.session:focused()
 	local info = pane and cx.session:pane(pane)
-	local isAgent = false
-	for _, agent in cx.agents:list() do
-		if agent.pane == pane and agent.state ~= "exited" then isAgent = true end
-	end
-	if not info or not isAgent then
+	if not info or not liveAgent(cx, pane) then
 		cx:toast("info", "No omp session here", "Focus an omp session's pane first.")
 		return
 	end
-	local id = idsByTitle()[oneLine(info.title, 200) or ""]
+	local id = paneIds[paneKey(pane)]
 	if not id then
-		cx:toast("info", "Not saved yet", "omp names a session after its first reply; try again then.")
+		scan()
+		cx:toast("info", "Not saved yet", "Wait for omp to save this session, then try again.")
 		return
 	end
 	local on = later[id] == nil
@@ -785,26 +813,61 @@ tern.command({
 	end,
 })
 
--- Move to closed: ends the omp session in `pane` between turns. Its row moves
--- to Closed once the pane is gone, and out of Later if it was there.
-local function closeSession(cx, pane)
-	for _, agent in cx.agents:list() do
-		if agent.pane == pane then
-			-- The menu was built before a new turn may have started.
-			if agent.state == "working" or agent.state == "waiting_input" then
-				cx:toast("info", "Session is busy", "Wait for its turn to end, then close it.")
-				return
-			end
-			local info = cx.session:pane(pane)
-			local id = info and idsByTitle()[oneLine(info.title, 200) or ""]
-			if id and later[id] then setLater(id, false) end
-			cx.agents:stop(pane)
+-- Native close can finish immediately or open Tern's confirmation dialog.
+-- Do not change saved state until Tern actually removes the target pane.
+local pendingClose
+local function completeClose(cx, pane)
+	local request = pendingClose
+	if not request or request.pane ~= pane or cx.session:pane(pane) then return end
+	pendingClose = nil
+	local id = request.id
+	moved[id] = os.time()
+	tern.kv.set("moved", moved)
+	if later[id] then setLater(id, false) end
+end
+
+local function closeSession(cx, pane, id)
+	local agent = liveAgent(cx, pane)
+	if not agent or paneIds[paneKey(pane)] ~= id then
+		cx:toast("info", "Session changed", "Choose the session again.")
+		return
+	end
+	if agent.state ~= "idle" then
+		cx:toast("info", "Session is busy", "Wait for its turn to end, then close it.")
+		return
+	end
+	if not available(cx, byId[id]) then return end
+	for _, session in cx.session:sessions() do
+		if session.id == agent.session and session.locked then
+			cx:toast("info", "Session is locked", "Unlock it in Tern before closing this pane.")
 			return
 		end
 	end
+	-- Read the composer itself, not a truncated transcript or placeholder.
+	local surface = cx.session:surface(pane, { root = "dock/composer/0/line/input", nodes = 1 })
+	local input = surface and surface.main
+	if not input or input.k ~= "editor" or not input.p or input.p.text ~= "" then
+		cx:toast("info", "Check the draft before closing", "The prompt must be empty and visible to omp Sessions.")
+		return
+	end
+	go(cx, pane)
+	if cx.session:focused() ~= pane then return end
+	-- agents:stop and layout:close bypass both locks and Confirm before closing.
+	cx:command("close_pane")
+	pendingClose = { pane = pane, id = id }
+	completeClose(cx, pane)
+end
+
+-- A new native close is not the result of a previous, cancelled sidebar close.
+for _, command in { "close_pane", "close_tab" } do
+	tern.override(command, function()
+		pendingClose = nil
+		return false
+	end)
 end
 
 tern.on("canvas_action", function(ev, cx)
+	pendingClose, afterScan = nil, nil
 	if ev.act == "go" then
 		local pane = tonumber(ev.value)
 		if pane then
@@ -819,13 +882,17 @@ tern.on("canvas_action", function(ev, cx)
 		return true
 	end
 	if ev.act == "close" then
-		local pane = tonumber(ev.value)
-		if pane then
-			local ok, err = pcall(closeSession, cx, pane)
-			if not ok then warn("close", err) end
-			-- Same as Later: a timer may not run until the window renders again.
-			local drawn, drawErr = pcall(draw, cx)
-			if not drawn then warn("draw", drawErr) end
+		local key, id = string.match(ev.value or "", "^(%d+):([%w%-]+)$")
+		if key then
+			-- Verify the pane still owns the file that the menu was built for.
+			afterScan = function(current)
+				local ok, err = pcall(closeSession, current, tonumber(key), id)
+				if not ok then
+					warn("close", err)
+					current:toast("error", "Couldn't close the session", "Your Later mark hasn't changed.")
+				end
+			end
+			scan()
 		end
 		return true
 	end
@@ -841,24 +908,33 @@ tern.on("canvas_action", function(ev, cx)
 end)
 
 tern.on("window_start", function(_cx) soon() end)
-for _, name in { "tab_created", "tab_closed", "pane_created", "pane_closed", "session_ended", "cwd" } do
+for _, name in { "tab_created", "tab_closed", "pane_created", "session_ended", "cwd" } do
 	tern.on(name, function(_ev, _cx) soon() end)
 end
--- omp can name or rename a session before or after it goes idle. Refresh
--- missing IDs at either point, without scanning for every working spinner.
-local function refreshTitle(title)
+
+local function departed(pane)
+	local key = paneKey(pane)
+	paneIds[key], expected[key] = nil, nil
+	soon()
+end
+
+tern.on("pane_closed", function(ev, cx)
+	completeClose(cx, ev.pane)
+	departed(ev.pane)
+end)
+
+local function refreshTitle(pane, title)
 	local name = oneLine(title, 200)
 	if not name or name == "omp" then return end
-	for _, entry in history do
-		if entry.title == name then return end
-	end
+	local key = paneKey(pane)
+	expected[key] = { title = name, left = 3 }
 	scan()
 end
 
 tern.on("title", function(ev, cx)
 	for _, agent in cx.agents:list() do
-		if agent.pane == ev.pane and agent.state == "idle" then
-			refreshTitle(ev.title)
+		if agent.pane == ev.pane and agent.state == "idle" and isOmp(cx, agent) then
+			refreshTitle(ev.pane, ev.title)
 			break
 		end
 	end
@@ -868,20 +944,29 @@ end)
 -- Pressing a row focuses the panel first. Redrawing then would replace the
 -- row between press and release and swallow the click; nothing changes when
 -- the panel itself takes focus, so skip it.
-tern.on("focus", function(ev, _cx)
-	if ev.pane ~= nil and ev.pane == slotPane then return end
+tern.on("focus", function(ev, cx)
+	if pendingClose and ev.pane ~= pendingClose.pane and cx.session:pane(pendingClose.pane) then
+		pendingClose = nil
+	end
+	if ev.pane and ev.pane == slotPane and lastFocused and cx.session:pane(lastFocused) then return end
 	soon()
 end)
 
 tern.on("agent_state", function(ev, cx)
 	local key = paneKey(ev.pane)
 	-- An agent coming or going may be a session the history doesn't list yet.
-	if ev.old == nil or ev.new == "exited" then
+	if ev.new == "exited" then
+		departed(ev.pane)
 		scan()
+	elseif not liveAgent(cx, ev.pane) then
+		return
 	elseif ev.new == "idle" then
 		local info = cx.session:pane(ev.pane)
-		if info then refreshTitle(info.title) end
+		if info then refreshTitle(ev.pane, info.title) end
+	elseif ev.old == nil then
+		scan()
 	end
+	if pendingClose and pendingClose.pane == ev.pane then pendingClose = nil end
 	if ev.new == "exited" then
 		marks[key] = nil
 	else
@@ -894,14 +979,20 @@ tern.on("agent_state", function(ev, cx)
 	soon()
 end)
 
-tern.on("agent_finished", function(ev, _cx)
+tern.on("agent_finished", function(ev, cx)
 	local key = paneKey(ev.pane)
 	if ev.result == "done" or ev.result == "failed" then
 		local mark = marks[key] or { since = os.time() }
 		mark.result = ev.result
 		marks[key] = mark
 	else
+		-- /exit reports "exited"; accepting Tern's dialog reports "closed"
+		-- immediately before pane_closed, which commits the move.
+		if ev.result == "exited" and pendingClose and pendingClose.pane == ev.pane then
+			pendingClose = nil
+		end
 		marks[key] = nil
+		departed(ev.pane)
 		scan()
 	end
 	saveMarks()

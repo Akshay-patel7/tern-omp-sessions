@@ -40,7 +40,9 @@ Every section folds from its heading. Tuck Idle and Closed away and keep your ey
 | ⌥⇧⌘O | Show or hide the sidebar |
 | ⌥⇧⌘L | Save the session you're in for later, or bring it back |
 
-Right-click any row for **Go to session**, **Reopen in a new tab**, **Save for later**, **Back to active** and **Move to closed**. Move to closed ends the session's tab, so it's only offered when the session isn't working or waiting for an answer.
+**Move to closed** is available between turns once omp has saved the session. It focuses the pane and uses Tern's normal close command, including session locks and confirmation prompts. If your prompt contains a draft or the sidebar can't check it, the pane stays open. To close a New or unsaved session, use Tern's own close command after saving anything you need.
+
+Moving a session to Closed removes its Later mark only after the pane closes. Closing the pane normally keeps the mark. If the original project folder is missing, the sidebar won't reopen the session in another folder.
 
 ## Install
 
@@ -60,17 +62,16 @@ git clone https://github.com/Akshay-patel7/tern-omp-sessions.git && tern plugin 
 
 ## How it works
 
-It is a window-only Tern plugin: `window.luau` and `styles.css`, with no build step.
+It is a window-only Tern plugin for macOS, with no build step. Keep `tern` and `omp` on your shell's PATH. Run the regression tests with `bun tests/run.mjs` (Bun fetches the test-only Luau runtime).
 
 - **Running sessions** come from Tern's `cx.agents:list()`, and their changes from the `agent_state` and `agent_finished` events.
-- **Closed and Later sessions** come from omp's own session files in `~/.omp/agent/sessions/`, where the first two lines hold each session's title, id and folder. They are read again every minute and whenever an omp session starts or exits.
-- **Matching tabs to sessions**: a tab is matched to its session file by title.
-- **Storage**: Later marks and state timers are kept in the plugin's `kv.json`.
+- **Matching tabs to sessions**: `sessions.pl` uses macOS's Perl to match the paths from `tern inspect --json` with omp's session files in `~/.omp/agent/sessions/`. Two sessions can have the same title, even in the same folder.
+- **History**: Closed shows up to 40 rows from the past week. The sidebar scans up to 300 recent sessions plus open sessions, Later marks and sessions explicitly moved to Closed in the last week.
+- **Storage**: Later marks, move times and state timers are kept in the plugin's `kv.json`.
 
 ### Known limits
 
-- Two sessions with exactly the same title can't be told apart.
-- omp names a session after its first reply, and a session can't be saved for later until then.
+- Save for later and Move to closed require a named session file. Giving an empty session a name doesn't necessarily create that file.
 - Folded sections open again when you hide the sidebar or restart Tern.
 
 ## License

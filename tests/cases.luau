@@ -1,0 +1,96 @@
+finishScan(disk)
+local function check(condition, label)
+	assert(condition, label)
+	report("PASS " .. label)
+end
+local function move()
+	events.canvas_action({ act = "close", value = "11:a" }, cx)
+	finishScan(disk)
+end
+local data = model(cx)
+check(#data.open == 1 and data.open[1].id == "a" and data.closed[1].id == "b", "Same title and folder, different IDs; foreign chat excluded")
+commands.later(cx)
+check(later.a and not later.b, "Shortcut saves exact live ID")
+focused = 12
+commands.later(cx)
+check(later.a and not later.b, "Foreign chat cannot modify Later")
+second.cwd = "/gone"
+resume(cx, "b")
+check(not launch, "Missing project cannot resume elsewhere")
+second.cwd = "/team's demo"
+resume(cx, "b")
+check(launch.cwd == second.cwd and launch.command:find("team'\\''s demo", 1, true), "Quoted project directory survives resume")
+
+for _, state in { "working", "waiting_input" } do
+	target.state = state
+	move()
+	check(not closedPane and later.a, "Stale close refused during " .. state)
+end
+target.state = "idle"
+locked = true
+move()
+check(not closedPane and later.a, "Lock prevents close")
+locked = false
+draft = "unsent"
+move()
+check(not closedPane and later.a, "Unsent prompt prevents close")
+draft = nil
+move()
+check(not closedPane and later.a, "Unverifiable composer prevents close")
+draft = ""
+closeMode = "error"
+move()
+check(not closedPane and later.a, "Failed native close preserves Later")
+closeMode = "dialog"
+move()
+check(not closedPane and later.a, "Pending confirmation preserves Later")
+overrides.close_pane()
+agents = { other }
+events.pane_closed({ pane = 11 }, cx)
+check(later.a, "Cancelled close cannot unmark the next normal close")
+agents = { target, other }
+
+move()
+agents = { other }
+events.agent_finished({ pane = 11, result = "exited" }, cx)
+events.pane_closed({ pane = 11 }, cx)
+check(later.a and not moved.a, "Independent /exit after dismissal preserves Later")
+agents = { target, other }
+finishScan(disk)
+
+disk.panes["11"] = nil
+move()
+check(not closedPane and later.a, "No move when the live file disappears")
+local function canClose(row)
+	for _, item in agentRow(row, os.time(), true).p.actions.menu do
+		if type(item) == "table" and item.label == "Move to closed" then return true end
+	end
+	return false
+end
+check(not canClose(model(cx).open[1]), "Named but unsaved session cannot be archived")
+target.title = "omp"
+check(model(cx).open[1].fresh and not canClose(model(cx).open[1]), "Empty pane stays New without a destructive menu item")
+target.title = "Renamed"
+events.title({ pane = 11, title = target.title }, cx)
+finishScan(disk)
+first.title = target.title
+disk.panes["11"] = "a"
+timers[600](cx)
+finishScan(disk)
+check(model(cx).open[1].id == "a" and canClose(model(cx).open[1]), "Late disk write is picked up without switching tabs")
+closeMode = "dialog"
+move()
+agents = { other }
+events.agent_finished({ pane = 11, result = "closed" }, cx)
+events.pane_closed({ pane = 11 }, cx)
+check(not later.a and model(cx).closed[1].id == "a", "Confirmed move puts even an old session in Closed")
+finishScan(disk)
+
+agents = { target }
+wantPanel = true
+installHistory(disk)
+model(cx)
+agents = {}
+queued = false
+timers[1000](cx)
+check(queued and #scans == 1 and model(cx).closed[1].id == "a", "Silent daemon close refreshes rows and schedules layout recovery")
