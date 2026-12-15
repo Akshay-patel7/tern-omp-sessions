@@ -411,6 +411,16 @@ local function agentRow(row, now, showFolder)
 		table.insert(menu, "-")
 		table.insert(menu, laterItem(row))
 	end
+	-- Closing ends omp's process, so it is offered only between turns; the
+	-- row lands in Closed and reopens with --resume. A blank session has
+	-- nothing to resume, so it just closes.
+	if row.state ~= "working" and row.state ~= "waiting_input" then
+		if not row.id then table.insert(menu, "-") end
+		table.insert(menu, {
+			id = "close=" .. string.format("%.0f", row.pane),
+			label = if row.fresh then "Close session" else "Move to closed",
+		})
+	end
 	local role = if row.here then "omp-sessions.here" elseif row.fresh then "omp-sessions.fresh" else "omp-sessions.row"
 	return ui.node("agent", {
 		key = string.format("%.0f", row.pane),
@@ -767,6 +777,25 @@ tern.command({
 	end,
 })
 
+-- Move to closed: ends the omp session in `pane` between turns. Its row moves
+-- to Closed once the pane is gone, and out of Later if it was there.
+local function closeSession(cx, pane)
+	for _, agent in cx.agents:list() do
+		if agent.pane == pane then
+			-- The menu was built before a new turn may have started.
+			if agent.state == "working" or agent.state == "waiting_input" then
+				cx:toast("info", "Session is busy", "Wait for its turn to end, then close it.")
+				return
+			end
+			local info = cx.session:pane(pane)
+			local id = info and idsByTitle()[oneLine(info.title, 200) or ""]
+			if id and later[id] then setLater(id, false) end
+			cx.agents:stop(pane)
+			return
+		end
+	end
+end
+
 tern.on("canvas_action", function(ev, cx)
 	if ev.act == "go" then
 		local pane = tonumber(ev.value)
@@ -779,6 +808,17 @@ tern.on("canvas_action", function(ev, cx)
 	if ev.act == "resume" and ev.value then
 		local ok, err = pcall(resume, cx, ev.value)
 		if not ok then warn("resume", err) end
+		return true
+	end
+	if ev.act == "close" then
+		local pane = tonumber(ev.value)
+		if pane then
+			local ok, err = pcall(closeSession, cx, pane)
+			if not ok then warn("close", err) end
+			-- Same as Later: a timer may not run until the window renders again.
+			local drawn, drawErr = pcall(draw, cx)
+			if not drawn then warn("draw", drawErr) end
+		end
 		return true
 	end
 	if (ev.act == "later" or ev.act == "unlater") and ev.value then

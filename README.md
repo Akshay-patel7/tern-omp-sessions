@@ -13,7 +13,7 @@ Six agents, six tabs, and one of them has been quietly waiting for a "y/n" for t
 - 🙋 **Needs you**: agents waiting on an answer float to the top, so nobody sits there blinking at a prompt.
 - ⚙️ **Working · Idle**: each session's title, its last words and how long it has been at it. A ✓ means it finished, a ⚠ means it didn't.
 - 🔖 **Later**: set a session aside and it stays put, open or closed, until you're ready for it.
-- 🗃️ **Closed**: sessions from the last week whose tab you closed. Click one and it comes back in a new tab (`omp --resume`).
+- 🗃️ **Closed**: sessions from the last week whose tab you closed, or that you right-clicked and chose **Move to closed** between turns. Click one and it comes back in a new tab (`omp --resume`).
 - 👉 **Click to jump**: click any row to go straight to its tab, in any Tern session.
 - 🧲 **It follows you**: the sidebar sticks to the left edge of whatever tab you're in and remembers how wide you like it.
 
@@ -40,7 +40,7 @@ Every section folds from its heading. Tuck Idle and Closed away and keep your ey
 | ⌥⇧⌘O | Show or hide the sidebar |
 | ⌥⇧⌘L | Save the session you're in for later, or bring it back |
 
-Right-click any row for **Go to session**, **Reopen in a new tab**, **Save for later** and **Back to active**.
+Right-click any row for **Go to session**, **Reopen in a new tab**, **Save for later**, **Back to active** and **Move to closed**. Move to closed ends the session's tab, so it's only offered when the session isn't working or waiting for an answer.
 
 ## Install
 
