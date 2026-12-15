@@ -750,7 +750,7 @@ local function toggleLaterFocused(cx)
 	local on = later[id] == nil
 	setLater(id, on)
 	cx:toast("success", if on then "Saved for later" else "Back to active", oneLine(info.title, 80))
-	soon()
+	draw(cx)
 end
 
 tern.command({
@@ -783,7 +783,10 @@ tern.on("canvas_action", function(ev, cx)
 	end
 	if (ev.act == "later" or ev.act == "unlater") and ev.value then
 		setLater(ev.value, ev.act == "later")
-		soon()
+		-- Draw here, not from soon(): window timers run only after the window
+		-- renders, and a quiet window may not render again until something else changes.
+		local ok, err = pcall(draw, cx)
+		if not ok then warn("draw", err) end
 		return true
 	end
 	return false
