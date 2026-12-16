@@ -33,35 +33,21 @@
   color: var(--t3);
 }
 
-/* Section heads: small caps label, count beside it, no indented body rule. */
-[data-role='omp-sessions.panel'] .sf-section-head {
+/* One full-width disclosure button per category. */
+[data-role='omp-sessions.panel'] .sf-button[data-role='omp-sessions.disclosure'] {
+  justify-content: flex-start;
+  width: 100%;
   gap: 6px;
-  padding: 0 8px 4px;
+  padding: 0 8px;
   font-size: 11px;
-  line-height: 16px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
   color: var(--t3);
 }
-[data-role='omp-sessions.panel'] .sf-section-head .sf-t-num {
-  margin-left: 6px;
-  font-weight: 500;
-  color: var(--t4);
-  font-variant-numeric: tabular-nums;
-}
-/* Every section folds from its head; the chevron sits quietly beside the label. */
-[data-role='omp-sessions.panel'] .sf-section-head .sf-chev {
-  color: var(--t4);
-}
-[data-role='omp-sessions.panel'] .sf-section-head:hover .sf-chev {
-  color: var(--t2);
-}
-[data-role='omp-sessions.panel'] .sf-section-body {
-  margin-left: 0;
-  padding-left: 0;
-  border-left: none;
-  box-shadow: none;
+[data-role='omp-sessions.panel'] .sf-button[data-role='omp-sessions.disclosure']:hover {
+  color: var(--t1);
 }
 
 /* Rows. */
@@ -154,10 +140,14 @@
   color: var(--t3);
 }
 
-/* The session in the tab you're looking at. */
-[data-role='omp-sessions.panel'] [data-role='omp-sessions.here'] {
-  background: var(--raise);
-  box-shadow: inset 2px 0 0 var(--accent);
+/* Keep the selection inside Tern's stacked-row separators and hover layer. */
+[data-role='omp-sessions.here'] .sf-agent-row {
+  background: var(--accent-tint-strong);
+  box-shadow: inset 3px 0 0 var(--accent);
+  border-radius: 7px;
+}
+[data-role='omp-sessions.here'] .sf-agent-name {
+  color: var(--accent-ink);
 }
 
 /* Sessions with no prompt yet: a quieter title and ring. */

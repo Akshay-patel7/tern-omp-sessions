@@ -27,7 +27,7 @@ Right-click a session and choose **Save for later**, or press **⌥⇧⌘L** in 
 
 ## Fold what you don't need
 
-Every section folds from its heading. Tuck Idle and Closed away and keep your eyes on what's moving.
+Click a heading to collapse or expand that category across all your session tabs. The sidebar remembers your choices when you hide it or restart Tern.
 
 <p align="center">
   <img src="docs/folded.png" alt="The sidebar with Idle and Closed folded" width="454">
@@ -72,7 +72,6 @@ It is a window-only Tern plugin for macOS, with no build step. Keep `tern` and `
 ### Known limits
 
 - Save for later and Move to closed require a named session file. Giving an empty session a name doesn't necessarily create that file.
-- Folded sections open again when you hide the sidebar or restart Tern.
 
 ## License
 

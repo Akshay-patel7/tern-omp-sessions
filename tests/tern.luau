@@ -2,7 +2,10 @@ local events, overrides, commands, store, scans, timers = {}, {}, {}, {}, {}, {}
 local function node(kind, p, c) return { kind = kind, p = p, c = c } end
 local tern = {
 	plugin = { id = "omp-sessions" }, chrome = { refresh = function() end },
-	ui = { node = node }, log = { warn = function() end },
+	ui = {
+		node = node,
+		button = function(text, props) props.text = text return node("button", props) end,
+	}, log = { warn = function() end },
 	kv = { get = function(k) return store[k] end, set = function(k, v) store[k] = v end },
 	on = function(k, callback) events[k] = callback end,
 	override = function(k, callback) overrides[k] = callback end,

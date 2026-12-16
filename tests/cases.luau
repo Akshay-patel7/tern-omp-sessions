@@ -94,3 +94,22 @@ agents = {}
 queued = false
 timers[1000](cx)
 check(queued and #scans == 1 and model(cx).closed[1].id == "a", "Silent daemon close refreshes rows and schedules layout recovery")
+
+local function closedList(hidden)
+	return groupView("closed", "Closed", { first, second }, os.time(), false, hidden).c
+end
+local function pressHeader(button)
+	local act, value = button.p.actions.click:match("^(%w+)=(%w+)$")
+	events.canvas_action({ act = act, value = value }, cx)
+end
+focused = 11
+pressHeader(closedList(0)[1])
+focused = 12
+local collapsed = closedList(3)
+check(#collapsed == 1 and collapsed[1].p.text:match("5$") and store.folded.closed, "Another tab sees Closed folded with its full count")
+local idle = groupView("idle", "Idle", { { pane = 12, title = "Other", state = "idle" } }, os.time(), false, 0)
+check(idle.c[2].p.name == "Other", "Folding Closed leaves Idle expanded")
+pressHeader(collapsed[1])
+focused = 11
+local reopened = closedList(0)
+check(reopened[2].p.key == first.id and reopened[3].p.key == second.id and not store.folded.closed, "Expanding from the second tab restores the first tab's rows")

@@ -478,9 +478,30 @@ local function closedRow(row, now, showFolder)
 	})
 end
 
--- Section heads: a small caps label and its count (styles.css).
-local function sectionHead(label, count)
-	return { ui.span(label), ui.span(tostring(count), "num") }
+-- Tern's built-in canvas folds are local and don't emit canvas_action.
+-- Own the disclosure buttons so each category has one state across tabs.
+local folded = tern.kv.get("folded")
+if type(folded) ~= "table" then folded = {} end
+
+local function groupView(key, label, rows, now, showFolder, hidden)
+	local collapsed = folded[key] == true
+	local action = (if collapsed then "Expand " else "Collapse ") .. label
+	local children = {
+		ui.button(label .. "  " .. (#rows + hidden), {
+			key = "head", role = "omp-sessions.disclosure", variant = "quiet", size = "sm",
+			icon = if collapsed then "chev-r" else "chev",
+			title = action, aria = action,
+			actions = { click = "fold=" .. key },
+		}),
+	}
+	if not collapsed then
+		for _, row in rows do
+			local renderRow = if row.pane then agentRow else closedRow
+			table.insert(children, renderRow(row, now, showFolder))
+		end
+		if hidden > 0 then table.insert(children, ui.overflow(hidden)) end
+	end
+	return ui.node("col", { key = key, gap = "none" }, children)
 end
 
 -- The folder every listed session runs in, or nil when they differ.
@@ -537,11 +558,7 @@ local function render(data, now)
 				if group.oldestFirst then return x < y end
 				return x > y
 			end)
-			local nodes = {}
-			for _, row in list do table.insert(nodes, agentRow(row, now, showFolder)) end
-			table.insert(sections, with(ui.section(sectionHead(group.head, #list), {
-				ui.node("col", { gap = "none" }, nodes),
-			}), { key = group.key, collapsible = true, role = "omp-sessions.group" }))
+			table.insert(sections, groupView(group.key, group.head, list, now, showFolder, 0))
 		end
 	end
 	-- Later: what you set aside, open or closed, most recently saved first.
@@ -550,21 +567,10 @@ local function render(data, now)
 			if a.later == b.later then return a.title < b.title end
 			return a.later > b.later
 		end)
-		local nodes = {}
-		for _, row in saved do
-			table.insert(nodes, if row.pane then agentRow(row, now, showFolder) else closedRow(row, now, showFolder))
-		end
-		table.insert(sections, with(ui.section(sectionHead("Later", #saved), {
-			ui.node("col", { gap = "none" }, nodes),
-		}), { key = "later", collapsible = true, role = "omp-sessions.group" }))
+		table.insert(sections, groupView("later", "Later", saved, now, showFolder, 0))
 	end
 	if #data.closed > 0 then
-		local nodes = {}
-		for _, row in data.closed do table.insert(nodes, closedRow(row, now, showFolder)) end
-		if data.hidden > 0 then table.insert(nodes, ui.overflow(data.hidden)) end
-		table.insert(sections, with(ui.section(sectionHead("Closed", #data.closed + data.hidden), {
-			ui.node("col", { gap = "none" }, nodes),
-		}), { key = "closed", collapsible = true, role = "omp-sessions.closedGroup" }))
+		table.insert(sections, groupView("closed", "Closed", data.closed, now, showFolder, data.hidden))
 	end
 	if #sections == 1 then
 		table.insert(sections, with(ui.text({ ui.span("No omp sessions in the last " .. HISTORY_DAYS .. " days.") }), {
@@ -868,6 +874,13 @@ end
 
 tern.on("canvas_action", function(ev, cx)
 	pendingClose, afterScan = nil, nil
+	if ev.act == "fold" and ev.value then
+		folded[ev.value] = if folded[ev.value] then nil else true
+		tern.kv.set("folded", folded)
+		renderedSig = nil
+		draw(cx)
+		return true
+	end
 	if ev.act == "go" then
 		local pane = tonumber(ev.value)
 		if pane then
