@@ -7,8 +7,7 @@
 -- approach is adapted from Overseer (github.com/mmnavarr/overseer, MIT).
 --
 -- Tern gives each window callback 50 ms, cx calls included, and pauses a hook
--- that runs over. Event handlers therefore only queue work (`soon`); following
--- and drawing run in separate timer callbacks.
+-- that runs over. Keep drawing separate from layout changes.
 
 local ui = tern.ui
 
@@ -622,14 +621,7 @@ local function pin(cx, tab)
 			tern.kv.set("panel-share", share)
 		end
 	end
-	if from ~= tab then
-		if from then
-			cx.layout:move_to_tab(pane, tab, { focus = false })
-		else
-			cx.layout:unpark(pane, { focus = false })
-		end
-	end
-	cx.layout:move(pane, target, "left", { focus = false })
+	if not cx.layout:move(pane, target, "left", { focus = false }) then return end
 	sizeTo(cx, tab, pane, share)
 	panelTab = tab
 end
@@ -689,7 +681,7 @@ local function follow(cx)
 	pin(cx, tab)
 end
 
--- Event handlers only queue this: following and drawing each get a callback.
+-- Reconcile the layout and draw in separate callbacks.
 local queued = false
 soon = function()
 	if queued then return end
@@ -715,6 +707,8 @@ local function go(cx, pane)
 			if tab.id == info.tab then
 				local current = cx.sessions:current()
 				if tab.session and (not current or current.id ~= tab.session) then cx.sessions:switch(tab.session) end
+				-- Size the split before focus so Tern doesn't slide it into a full-width thread.
+				if slotPane and panelTab ~= tab.id and not ownTab(cx, tab.id) then pin(cx, tab.id) end
 				break
 			end
 		end
