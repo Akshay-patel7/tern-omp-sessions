@@ -843,11 +843,16 @@ local function closeSession(cx, pane, id)
 			return
 		end
 	end
-	-- Read the composer itself, not a truncated transcript or placeholder.
-	local surface = cx.session:surface(pane, { root = "dock/composer/0/line/input", nodes = 1 })
+	-- Older omp sessions use a numbered composer child. Only fall back if the new node is absent.
+	local surface = cx.session:surface(pane, { root = "dock/composer/composer/line/input", nodes = 1 })
+		or cx.session:surface(pane, { root = "dock/composer/0/line/input", nodes = 1 })
 	local input = surface and surface.main
-	if not input or input.k ~= "editor" or not input.p or input.p.text ~= "" then
-		cx:toast("info", "Check the draft before closing", "The prompt must be empty and visible to omp Sessions.")
+	if not input or input.k ~= "editor" or not input.p or type(input.p.text) ~= "string" then
+		cx:toast("info", "Couldn't read the prompt", "Open the session and check for a draft before closing it in Tern.")
+		return
+	end
+	if input.p.text ~= "" then
+		cx:toast("info", "Unsent draft", "Send or clear the prompt before moving this session to Closed.")
 		return
 	end
 	go(cx, pane)

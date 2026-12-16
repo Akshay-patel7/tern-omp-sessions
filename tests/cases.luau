@@ -4,6 +4,7 @@ local function check(condition, label)
 	report("PASS " .. label)
 end
 local function move()
+	toastTitle = nil
 	events.canvas_action({ act = "close", value = "11:a" }, cx)
 	finishScan(disk)
 end
@@ -31,12 +32,27 @@ locked = true
 move()
 check(not closedPane and later.a, "Lock prevents close")
 locked = false
-draft = "unsent"
+local currentPath = editorPath
+for _, path in { currentPath, "dock/composer/0/line/input" } do
+	editorPath = path
+	draft = "unsent"
+	move()
+	check(not closedPane and later.a and toastTitle == "Unsent draft", "Draft stays open: " .. path)
+	draft = ""
+	closeMode = "dialog"
+	focused = 12
+	move()
+	check(focused == 11 and pendingClose and later.a, "Empty prompt reaches native confirmation: " .. path)
+	overrides.close_pane()
+	closeMode = nil
+end
+editorPath = "dock/unknown"
 move()
-check(not closedPane and later.a, "Unsent prompt prevents close")
+check(not closedPane and later.a and toastTitle == "Couldn't read the prompt", "Unknown editor keeps Later session open")
+editorPath = currentPath
 draft = nil
 move()
-check(not closedPane and later.a, "Unverifiable composer prevents close")
+check(not closedPane and later.a and toastTitle == "Couldn't read the prompt", "Missing editor text prevents close")
 draft = ""
 closeMode = "error"
 move()

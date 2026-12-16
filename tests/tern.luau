@@ -23,6 +23,7 @@ local target = { pane = 11, session = 1, kind = "agent", state = "idle", title =
 local other = { pane = 12, session = 1, kind = "agent", state = "idle", title = "Shared", tab = 1 }
 local agents = { target, other }
 local focused, locked, draft, closeMode, closedPane, launch = 11, false, "", nil, nil, nil
+local editorPath, toastTitle = "dock/composer/composer/line/input", nil
 local cx = {
 	agents = { list = function() return agents end },
 	session = {
@@ -32,7 +33,8 @@ local cx = {
 		pane = function(_, pane)
 			for _, a in agents do if a.pane == pane then return a end end
 		end,
-		surface = function(_, pane)
+		surface = function(_, pane, opts)
+			if opts.root and opts.root ~= editorPath then return nil end
 			return {
 				surface = { role = if pane == 11 then "omp.session" else "foreign.chat" },
 				main = { k = "editor", p = { text = draft } },
@@ -52,7 +54,7 @@ local cx = {
 		closedPane = focused
 		agents = { other }
 	end,
-	toast = function() end,
+	toast = function(_, _, title) toastTitle = title end,
 }
 local function finishScan(data)
 	local callback = table.remove(scans, 1)
