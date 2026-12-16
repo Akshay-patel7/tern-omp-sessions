@@ -23,6 +23,13 @@
   line-height: 20px;
   color: var(--t1);
 }
+[data-role='omp-sessions.panel'] .sf-button[data-role='omp-sessions.search'] {
+  color: var(--t3);
+  align-self: center;
+}
+[data-role='omp-sessions.panel'] .sf-button[data-role='omp-sessions.search']:hover {
+  color: var(--t1);
+}
 [data-role='omp-sessions.subtitle'] {
   font-size: 12px;
   line-height: 16px;

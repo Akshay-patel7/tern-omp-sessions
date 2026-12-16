@@ -5,6 +5,7 @@ use JSON::PP qw(decode_json encode_json);
 use Encode qw(encode_utf8 decode_utf8);
 
 my ($root, $cutoff) = @ARGV;
+my $search = $cutoff eq '--all';
 my $keep = decode_json(do { local $/; <STDIN> });
 open my $inspect, '-|', 'tern', 'inspect', '--json' or die "Cannot inspect Tern: $!";
 my $window = decode_json(do { local $/; <$inspect> });
@@ -38,7 +39,7 @@ for my $folder (names($root)) {
         my ($dev, $ino, $mtime) = (stat $path)[0, 1, 9];
         next unless defined $mtime && -f _;
         my $live = $open{"$dev:$ino"};
-        next unless $live || $keep->{$id} || $mtime >= $cutoff;
+        next unless $search || $live || $keep->{$id} || $mtime >= $cutoff;
         # Prefer the actual live file if a copy of the session is present.
         next if exists $files{$id} && !$live && ($files{$id}{live} || $files{$id}{mtime} >= $mtime);
         $files{$id} = { path => $path, mtime => $mtime, live => $live };
@@ -49,7 +50,7 @@ my @history;
 my $recent = 0;
 for my $id (sort { $files{$b}{mtime} <=> $files{$a}{mtime} || $a cmp $b } keys %files) {
     my $file = $files{$id};
-    next if !$file->{live} && !$keep->{$id} && $recent >= 300;
+    next if !$search && !$file->{live} && !$keep->{$id} && $recent >= 300;
     open my $fh, '<:raw', $file->{path} or next;
     read($fh, my $data, 16384) or next;
     my ($first, $second) = split /\n/, $data, 3;

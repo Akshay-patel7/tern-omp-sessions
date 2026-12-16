@@ -40,6 +40,14 @@ try {
   for (const id of ['saved', 'alpha', 'overflow']) assert(result.history.some(e => e.id === id));
   for (const id of ['expired', 'empty', 'bad']) assert(!result.history.some(e => e.id === id));
   console.log('PASS metadata: duplicate titles, Unicode, invalid files, saved, expired and overflow sessions');
+  const all = JSON.parse(execFileSync('/usr/bin/perl', ['sessions.pl', dir, '--all'], {
+    cwd: root, input: '{}', env: { PATH: dir, TEST_WINDOW: join(dir, 'window') },
+  }));
+  assert.deepEqual(all.panes, result.panes);
+  assert.equal(all.history.length, 310);
+  for (const id of ['expired', 'entry-0', 'entry-304']) assert(all.history.some(e => e.id === id));
+  for (const id of ['empty', 'bad']) assert(!all.history.some(e => e.id === id));
+  console.log('PASS search: older headers and sessions beyond the recent limit');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

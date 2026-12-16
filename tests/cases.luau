@@ -22,6 +22,24 @@ second.cwd = "/team's demo"
 resume(cx, "b")
 check(launch.cwd == second.cwd and launch.command:find("team'\\''s demo", 1, true), "Quoted project directory survives resume")
 
+launch = nil
+local old = { id = "old", title = "Shared", path = "/old.jsonl", cwd = "/demo", mtime = 1 }
+local catalog = { history = { first, old }, panes = disk.panes }
+commands.search(cx)
+finishScan(catalog)
+check(#picker == 2 and picker[1].label == picker[2].label and picker[1].label:find("demo"), "Search includes folders and hides duplicate live files")
+choose(nil, nil, cx)
+check(not launch and focused == 12 and later.a, "Cancelling search leaves focus and Later unchanged")
+choose(picker[1], nil, cx)
+check(focused == 11 and not launch and later.a, "An open search result jumps to its pane")
+choose(picker[2], nil, cx)
+check(launch.command:find("/old.jsonl", 1, true) and not byId.old, "Same-label historical result opens the exact file outside sidebar history")
+launch = nil
+old.path = "/missing.jsonl"
+choose(picker[2], nil, cx)
+check(not launch and toastTitle == "Session file unavailable", "Missing search result cannot reopen a different session")
+finishScan(disk)
+
 for _, state in { "working", "waiting_input" } do
 	target.state = state
 	move()

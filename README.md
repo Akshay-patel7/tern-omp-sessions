@@ -17,6 +17,12 @@ Six agents, six tabs, and one of them has been quietly waiting for a "y/n" for t
 - 👉 **Click to jump**: click any row to go straight to its tab, in any Tern session.
 - 🧲 **It follows you**: the sidebar sticks to the left edge of whatever tab you're in and remembers how wide you like it.
 
+## Find a session
+
+Click the magnifying glass beside **Sessions** or press **⌥⇧⌘K** anywhere in Tern, even with the sidebar hidden. Type part of a session title or project folder name. Use ↑/↓ and Enter to jump to an open session or reopen a closed one. Esc cancels.
+
+Search includes folded groups, Later, and saved sessions older than a week. The picker shows the first 200 matches and narrows them as you type. It searches local session headers, not conversation text.
+
 ## Save it for later
 
 Right-click a session and choose **Save for later**, or press **⌥⇧⌘L** in the session itself. It moves to **Later** and stays there, even after you close its tab, until you choose **Back to active**.
@@ -38,6 +44,7 @@ Click a heading to collapse or expand that category across all your session tabs
 | Keys | What it does |
 | --- | --- |
 | ⌥⇧⌘O | Show or hide the sidebar |
+| ⌥⇧⌘K | Search sessions by title or project folder |
 | ⌥⇧⌘L | Save the session you're in for later, or bring it back |
 
 **Move to closed** is available between turns once omp has saved the session. It focuses the pane and uses Tern's normal close command, including session locks and confirmation prompts. If your prompt contains a draft or the sidebar can't check it, the pane stays open. To close a New or unsaved session, use Tern's own close command after saving anything you need.

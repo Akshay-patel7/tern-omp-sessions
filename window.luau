@@ -203,6 +203,12 @@ local function installHistory(stdout)
 	history, byId, paneIds = result.history, index, result.panes
 end
 
+local function readSessions(home, range, keep, callback)
+	local argv = { "/usr/bin/perl", "sessions.pl", home .. "/.omp/agent/sessions", range }
+	local opts = { timeout_ms = 10000, stdin = tern.json.encode(keep) }
+	return pcall(tern.process.run, argv, opts, callback)
+end
+
 -- A title event can arrive before omp creates or rewrites the header. Coalesce
 -- events, then retry only the affected pane, never guess an ID from its title.
 local expected, afterScan, retryTimer = {}, nil, nil
@@ -222,9 +228,7 @@ local function scan()
 	end
 	if pruned then tern.kv.set("moved", moved) end
 	scanning, lastScan = true, tern.now()
-	local argv = { "/usr/bin/perl", "sessions.pl", home .. "/.omp/agent/sessions", tostring(cutoff) }
-	local opts = { timeout_ms = 10000, stdin = tern.json.encode(keep) }
-	local ok, err = pcall(tern.process.run, argv, opts, function(result, cx)
+	local ok, err = readSessions(home, tostring(cutoff), keep, function(result, cx)
 		scanning = false
 		local parsed, problem
 		if result.status == 0 then
@@ -296,7 +300,7 @@ local function checkPanes(cx)
 	tern.timer(1000, checkPanes)
 end
 
-local function model(cx)
+local function openRows(cx, ids, titleLimit)
 	local tabs = {}
 	for _, tab in cx.session:tabs() do tabs[tab.id] = tab end
 	local sessionNames, sessionCount = {}, 0
@@ -318,9 +322,9 @@ local function model(cx)
 			live[key] = true
 			local info = cx.session:pane(agent.pane)
 			local cwd = str(agent.cwd) or (info and str(info.cwd)) or ""
-			local id = paneIds[key]
+			local id = ids[key]
 			if id then openIds[id] = true end
-			local title = info and oneLine(info.title, 80)
+			local title = info and oneLine(info.title, titleLimit)
 			local untitled = not title or title == "omp"
 			if untitled then title = basename(cwd) or "omp" end
 			local said = oneLine(agent.last_message, 240)
@@ -357,6 +361,11 @@ local function model(cx)
 		end
 	end
 	if pruned then saveMarks() end
+	return rows, openIds
+end
+
+local function model(cx)
+	local rows, openIds = openRows(cx, paneIds, 80)
 	local closed, laterClosed = {}, {}
 	local oldest = os.time() - HISTORY_DAYS * 86400
 	for _, entry in history do
@@ -528,7 +537,14 @@ local function header(data, shared)
 	if saved > 0 then summary ..= " · " .. saved .. " for later" end
 	local sub = if shared then shared .. " · " .. summary else summary
 	return ui.node("col", { key = "header", role = "omp-sessions.header", gap = "none" }, {
-		with(ui.text({ ui.span("Sessions") }), { role = "omp-sessions.title" }),
+		ui.node("row", { justify = "between" }, {
+			with(ui.text({ ui.span("Sessions") }), { role = "omp-sessions.title" }),
+			ui.button("", {
+				key = "search", role = "omp-sessions.search", variant = "quiet", size = "sm",
+				icon = "search", title = "Search sessions (⌥⇧⌘K)", aria = "Search sessions",
+				actions = { click = "search" },
+			}),
+		}),
 		with(ui.text({ ui.span(sub) }), { role = "omp-sessions.subtitle" }),
 	})
 end
@@ -733,20 +749,108 @@ local function available(cx, entry)
 	return true
 end
 
-local function resume(cx, id)
+local function resume(cx, id, searchEntry)
 	for key, current in paneIds do
 		if current == id and liveAgent(cx, tonumber(key)) then
 			go(cx, tonumber(key))
 			return
 		end
 	end
-	local entry = byId[id]
+	local entry = searchEntry or byId[id]
 	if not available(cx, entry) then return end
 	-- Tern silently falls back to another cwd if the directory vanishes at spawn.
 	local command = "cd -- " .. shellQuote(entry.cwd) .. " && exec omp --resume " .. shellQuote(entry.path)
 	local pane = cx.layout:new_tab({ cwd = entry.cwd, command = command })
 	if not pane then cx:toast("error", "Couldn't reopen the session", entry.title) end
 end
+
+-- Tern filters only the label. Keep the project searchable even when all
+-- visible sessions share a folder, and never use the label as an identity.
+local function searchLabel(title, folder)
+	return if folder then title .. " · " .. folder else title
+end
+
+local function pickSession(cx, result)
+	local rows, openIds = openRows(cx, result.panes, math.huge)
+	local items = {}
+	local now = os.time()
+	for _, row in rows do
+		local detail = groupOf(row)
+		if detail == "waiting" then detail = "needs you" end
+		if row.later then detail = "Later · " .. detail end
+		if row.since then detail ..= " · " .. ago(now - row.since) end
+		table.insert(items, {
+			group = "Open", label = searchLabel(if row.fresh then "New session" else row.title, row.folder),
+			detail = detail, current = row.here, pane = row.pane, id = row.id,
+		})
+	end
+	for _, entry in result.history do
+		if not openIds[entry.id] then
+			local age = ago(now - math.max(entry.mtime, moved[entry.id] or 0))
+			table.insert(items, {
+				group = "Closed", label = searchLabel(entry.title, basename(entry.cwd)),
+				detail = if later[entry.id] then "Later · " .. age else age,
+				entry = entry,
+			})
+		end
+	end
+	if #items == 0 then
+		cx:toast("info", "No omp sessions found")
+		return
+	end
+	cx:pick({
+		placeholder = "Search sessions by title or project", icon = "search", action = "open", items = items,
+	}):next(function(item, _err, current)
+		if not item or not current then return end
+		if item.entry then
+			resume(current, item.entry.id, item.entry)
+			return
+		end
+		local id = paneIds[paneKey(item.pane)]
+		if (id and item.id and id ~= item.id) or not liveAgent(current, item.pane) then
+			current:toast("info", "Session changed", "Search again to find the session.")
+			return
+		end
+		go(current, item.pane)
+	end)
+end
+
+-- Search is a snapshot, independent of the sidebar's rolling history and close checks.
+local searching = false
+local function search(cx)
+	if searching then return end
+	local home = tern.getenv("HOME")
+	if not home then
+		cx:toast("error", "Couldn't locate omp sessions")
+		return
+	end
+	searching = true
+	local ok, err = readSessions(home, "--all", { version = 1 }, function(result, current)
+		searching = false
+		if not current then return end
+		local decoded, data
+		if result.status == 0 then decoded, data = pcall(tern.json.decode, result.stdout) end
+		if decoded then
+			pickSession(current, data)
+		else
+			warn("search sessions", data or result.stderr)
+			current:toast("error", "Couldn't search sessions", "Try again.")
+		end
+	end)
+	if not ok then
+		searching = false
+		warn("search sessions", err)
+		cx:toast("error", "Couldn't search sessions", "Try again.")
+	end
+end
+
+tern.command({
+	id = "search",
+	title = "Search omp sessions",
+	icon = "search",
+	keys = { "cmd+alt+shift+k" },
+	run = search,
+})
 
 local function toggle(cx)
 	local pane = slot(cx)
@@ -873,6 +977,10 @@ end
 
 tern.on("canvas_action", function(ev, cx)
 	pendingClose, afterScan = nil, nil
+	if ev.act == "search" then
+		search(cx)
+		return true
+	end
 	if ev.act == "fold" and ev.value then
 		folded[ev.value] = if folded[ev.value] then nil else true
 		tern.kv.set("folded", folded)

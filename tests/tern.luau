@@ -14,16 +14,17 @@ local tern = {
 	json = { encode = function(data) return data end, decode = function(data) return data end },
 	process = { run = function(_, _, callback) table.insert(scans, callback) end },
 	timer = function(delay, callback) timers[delay] = callback end,
-	fs = { exists = function(path) return path ~= "/gone/." end },
+	fs = { exists = function(path) return path ~= "/gone/." and path ~= "/missing.jsonl" end },
 }
 local first = { id = "a", title = "Shared", cwd = "/demo", path = "/a", mtime = 1 }
 local second = { id = "b", title = "Shared", cwd = "/demo", path = "/b", mtime = os.time() }
 local disk = { history = { second, first }, panes = { ["11"] = "a" } }
-local target = { pane = 11, session = 1, kind = "agent", state = "idle", title = "Shared", tab = 1 }
+local target = { pane = 11, session = 1, kind = "agent", state = "idle", title = "Shared", cwd = "/demo", tab = 1 }
 local other = { pane = 12, session = 1, kind = "agent", state = "idle", title = "Shared", tab = 1 }
 local agents = { target, other }
 local focused, locked, draft, closeMode, closedPane, launch = 11, false, "", nil, nil, nil
 local editorPath, toastTitle = "dock/composer/composer/line/input", nil
+local picker, choose
 local cx = {
 	agents = { list = function() return agents end },
 	session = {
@@ -53,6 +54,10 @@ local cx = {
 		if closeMode == "dialog" then return end
 		closedPane = focused
 		agents = { other }
+	end,
+	pick = function(_, opts)
+		picker = opts.items
+		return { next = function(_, callback) choose = callback end }
 	end,
 	toast = function(_, _, title) toastTitle = title end,
 }
