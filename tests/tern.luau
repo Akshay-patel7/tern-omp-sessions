@@ -5,6 +5,9 @@ local tern = {
 	ui = {
 		node = node,
 		button = function(text, props) props.text = text return node("button", props) end,
+		span = function(text) return { text = text } end,
+		text = function(spans) return node("text", { spans = spans }) end,
+		col = function(children) return node("col", {}, children) end,
 	}, log = { warn = function() end },
 	kv = { get = function(k) return store[k] end, set = function(k, v) store[k] = v end },
 	on = function(k, callback) events[k] = callback end,

@@ -407,6 +407,16 @@ local function groupOf(row)
 	return "idle"
 end
 
+-- A Later session shows under Working or Needs you during a turn. The mark
+-- stays, so it returns to Later when the turn ends.
+local function isBusy(row)
+	return row.state == "working" or row.state == "waiting_input"
+end
+
+local function inLater(row)
+	return row.later and not isBusy(row)
+end
+
 local function with(node, props)
 	local p = node.p or {}
 	for k, v in props do p[k] = v end
@@ -416,8 +426,11 @@ end
 
 -- The row menu's Later toggle.
 local function laterItem(row)
-	if row.later then return { id = "unlater=" .. row.id, label = "Back to active" } end
-	return { id = "later=" .. row.id, label = "Save for later" }
+	local busy = isBusy(row)
+	if row.later then
+		return { id = "unlater=" .. row.id, label = if busy then "Don't return to Later" else "Back to active" }
+	end
+	return { id = "later=" .. row.id, label = if busy then "Save for later when done" else "Save for later" }
 end
 
 local function agentRow(row, now, showFolder)
@@ -529,7 +542,7 @@ local function header(data, shared)
 	local live, fresh = 0, 0
 	local saved = #data.laterClosed
 	for _, row in data.open do
-		if row.later then saved += 1 end
+		if inLater(row) then saved += 1 end
 		if row.fresh then fresh += 1 else live += 1 end
 	end
 	local summary = if live == 1 then "1 open" else live .. " open"
@@ -553,7 +566,7 @@ local function render(data, now)
 	local buckets = { waiting = {}, working = {}, idle = {}, new = {} }
 	local saved = {}
 	for _, row in data.open do
-		if row.later then
+		if inLater(row) then
 			table.insert(saved, row)
 		else
 			table.insert(buckets[groupOf(row)], row)
@@ -777,7 +790,7 @@ local function pickSession(cx, result)
 	for _, row in rows do
 		local detail = groupOf(row)
 		if detail == "waiting" then detail = "needs you" end
-		if row.later then detail = "Later · " .. detail end
+		if inLater(row) then detail = "Later · " .. detail end
 		if row.since then detail ..= " · " .. ago(now - row.since) end
 		table.insert(items, {
 			group = "Open", label = searchLabel(if row.fresh then "New session" else row.title, row.folder),

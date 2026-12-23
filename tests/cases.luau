@@ -147,3 +147,35 @@ pressHeader(collapsed[1])
 focused = 11
 local reopened = closedList(0)
 check(reopened[2].p.key == first.id and reopened[3].p.key == second.id and not store.folded.closed, "Expanding from the second tab restores the first tab's rows")
+
+-- Which section shows the live session, and what its Later menu item says.
+local function place()
+	local current = model(cx)
+	local where
+	for _, section in render(current, os.time()).c do
+		for _, row in section.c do
+			if row.kind == "agent" and row.p.key == "11" then where = section.p.key end
+		end
+	end
+	return where, laterItem(current.open[1]).label
+end
+agents = { target }
+disk.panes["11"] = "a"
+installHistory(disk)
+setLater("a", true)
+for _, step in {
+	{ "idle", "later", "Back to active" },
+	{ "working", "working", "Don't return to Later" },
+	{ "waiting_input", "waiting", "Don't return to Later" },
+	{ "idle", "later", "Back to active" },
+} do
+	target.state = step[1]
+	local where, label = place()
+	check(where == step[2] and label == step[3] and later.a, "Later session while " .. step[1] .. " shows under " .. step[2])
+end
+target.state = "working"
+events.canvas_action({ act = "unlater", value = "a" }, cx)
+local where, label = place()
+check(where == "working" and label == "Save for later when done", "Unmarking a running session keeps it in Working")
+target.state = "idle"
+check(place() == "idle", "An unmarked session finishes in Idle")
