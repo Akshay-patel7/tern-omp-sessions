@@ -6,3 +6,7 @@ description = "A side panel listing every running omp session, with its state. C
 icon = "sparkle"
 window = "window.luau"
 styles = ["styles.css"]
+
+[ui.search]
+entry = "search.luau"
+styles = ["search.css"]

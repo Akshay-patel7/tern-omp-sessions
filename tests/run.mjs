@@ -57,6 +57,9 @@ try {
   const source = ['tests/tern.luau', 'window.luau', 'tests/cases.luau']
     .map(file => readFileSync(join(root, file), 'utf8')).join('\n');
   await vm.loadstring(source, 'omp-sessions', true)();
+  const search = readFileSync(join(root, 'search.luau'), 'utf8');
+  const searchCases = readFileSync(join(root, 'tests/search.luau'), 'utf8');
+  await vm.loadstring(`local program = (function()\n${search}\nend)()\n${searchCases}`, 'search', true)();
 } finally {
   vm.destroy();
 }

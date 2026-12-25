@@ -21,7 +21,9 @@ Six agents, six tabs, and one of them has been quietly waiting for a "y/n" for t
 
 Click the magnifying glass beside **Sessions** or press **⌥⇧⌘K** anywhere in Tern, even with the sidebar hidden. Type part of a session title or project folder name. Use ↑/↓ and Enter to jump to an open session or reopen a closed one. Esc cancels.
 
-Search includes folded groups, Later, and saved sessions older than a week. The picker shows the first 200 matches and narrows them as you type. It searches local session headers, not conversation text.
+Every word you type has to appear in the title or the folder name. Whole words in a title come first, then words that start with what you typed, then matches inside a word, then sessions where only the folder matches. Ties go to open sessions, then to the most recent.
+
+Search includes folded groups, Later, and saved sessions older than a week. It shows the best 50 matches. It searches local session headers, not conversation text.
 
 ## Save it for later
 

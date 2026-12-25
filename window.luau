@@ -777,55 +777,62 @@ local function resume(cx, id, searchEntry)
 	if not pane then cx:toast("error", "Couldn't reopen the session", entry.title) end
 end
 
--- Tern filters only the label. Keep the project searchable even when all
--- visible sessions share a folder, and never use the label as an identity.
-local function searchLabel(title, folder)
-	return if folder then title .. " · " .. folder else title
-end
-
+-- search.luau draws and ranks the list. It answers with an item's index, so a
+-- title is never used as an identity.
 local function pickSession(cx, result)
 	local rows, openIds = openRows(cx, result.panes, math.huge)
-	local items = {}
+	local items, targets = {}, {}
+	local function offer(item, target)
+		table.insert(items, item)
+		table.insert(targets, target)
+	end
+	table.sort(rows, function(a, b) return (a.since or 0) > (b.since or 0) end)
 	local now = os.time()
 	for _, row in rows do
 		local detail = groupOf(row)
 		if detail == "waiting" then detail = "needs you" end
 		if inLater(row) then detail = "Later · " .. detail end
 		if row.since then detail ..= " · " .. ago(now - row.since) end
-		table.insert(items, {
-			group = "Open", label = searchLabel(if row.fresh then "New session" else row.title, row.folder),
-			detail = detail, current = row.here, pane = row.pane, id = row.id,
-		})
+		offer({
+			title = if row.fresh then "New session" else row.title, folder = row.folder, detail = detail,
+		}, { pane = row.pane, id = row.id })
 	end
 	for _, entry in result.history do
 		if not openIds[entry.id] then
 			local age = ago(now - math.max(entry.mtime, moved[entry.id] or 0))
-			table.insert(items, {
-				group = "Closed", label = searchLabel(entry.title, basename(entry.cwd)),
-				detail = if later[entry.id] then "Later · " .. age else age,
-				entry = entry,
-			})
+			offer({
+				title = entry.title, folder = basename(entry.cwd),
+				detail = (if later[entry.id] then "Later · closed · " else "closed · ") .. age,
+			}, { entry = entry })
 		end
 	end
 	if #items == 0 then
 		cx:toast("info", "No omp sessions found")
 		return
 	end
-	cx:pick({
-		placeholder = "Search sessions by title or project", icon = "search", action = "open", items = items,
-	}):next(function(item, _err, current)
-		if not item or not current then return end
-		if item.entry then
-			resume(current, item.entry.id, item.entry)
-			return
-		end
-		local id = paneIds[paneKey(item.pane)]
-		if (id and item.id and id ~= item.id) or not liveAgent(current, item.pane) then
-			current:toast("info", "Session changed", "Search again to find the session.")
-			return
-		end
-		go(current, item.pane)
-	end)
+	tern.ui.mount("search", {
+		ui = "search",
+		slot = "overlay.modal",
+		model = { items = items },
+		event = function(ev, current)
+			tern.ui.unmount("search")
+			local target = ev.ev == "open" and targets[tonumber(ev.value)]
+			if not target then return end
+			if target.entry then
+				resume(current, target.entry.id, target.entry)
+				return
+			end
+			local id = paneIds[paneKey(target.pane)]
+			if (id and target.id and id ~= target.id) or not liveAgent(current, target.pane) then
+				current:toast("info", "Session changed", "Search again to find the session.")
+				return
+			end
+			go(current, target.pane)
+		end,
+		closed = function(reason, err)
+			if reason == "failed" then warn("search window", err) end
+		end,
+	})
 end
 
 -- Search is a snapshot, independent of the sidebar's rolling history and close checks.

@@ -25,18 +25,36 @@ check(launch.cwd == second.cwd and launch.command:find("team'\\''s demo", 1, tru
 launch = nil
 local old = { id = "old", title = "Shared", path = "/old.jsonl", cwd = "/demo", mtime = 1 }
 local catalog = { history = { first, old }, panes = disk.panes }
-commands.search(cx)
-finishScan(catalog)
-check(#picker == 2 and picker[1].label == picker[2].label and picker[1].label:find("demo"), "Search includes folders and hides duplicate live files")
-choose(nil, nil, cx)
-check(not launch and focused == 12 and later.a, "Cancelling search leaves focus and Later unchanged")
-choose(picker[1], nil, cx)
-check(focused == 11 and not launch and later.a, "An open search result jumps to its pane")
-choose(picker[2], nil, cx)
+local function openSearch()
+	commands.search(cx)
+	finishScan(catalog)
+	return mounted.model.items
+end
+local function choose(index)
+	mounted.event({ ev = "open", value = tostring(index) }, cx)
+end
+local onlyOmp = isOmp
+isOmp = function() return true end
+other.title = "Newer"
+marks["11"], marks["12"] = { since = 10 }, { since = 20 }
+local ordered = openSearch()
+check(ordered[1].title == "Newer" and ordered[2].title == "Shared", "Search lists the most recently active open session first")
+isOmp, other.title = onlyOmp, "Shared"
+marks["11"], marks["12"] = nil, nil
+local listed = openSearch()
+check(#listed == 2 and listed[1].title == listed[2].title and listed[1].folder == "demo", "Search includes folders and hides duplicate live files")
+mounted.event({ ev = "close", value = "" }, cx)
+check(not mounted and not launch and focused == 12 and later.a, "Cancelling search leaves focus and Later unchanged")
+openSearch()
+choose(1)
+check(not mounted and focused == 11 and not launch and later.a, "An open search result jumps to its pane")
+openSearch()
+choose(2)
 check(launch.command:find("/old.jsonl", 1, true) and not byId.old, "Same-label historical result opens the exact file outside sidebar history")
 launch = nil
 old.path = "/missing.jsonl"
-choose(picker[2], nil, cx)
+openSearch()
+choose(2)
 check(not launch and toastTitle == "Session file unavailable", "Missing search result cannot reopen a different session")
 finishScan(disk)
 

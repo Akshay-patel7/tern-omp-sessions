@@ -1,9 +1,12 @@
 local events, overrides, commands, store, scans, timers = {}, {}, {}, {}, {}, {}
 local function node(kind, p, c) return { kind = kind, p = p, c = c } end
+local mounted
 local tern = {
 	plugin = { id = "omp-sessions" }, chrome = { refresh = function() end },
 	ui = {
 		node = node,
+		mount = function(_, spec) mounted = spec end,
+		unmount = function() mounted = nil end,
 		button = function(text, props) props.text = text return node("button", props) end,
 		span = function(text) return { text = text } end,
 		text = function(spans) return node("text", { spans = spans }) end,
@@ -27,7 +30,6 @@ local other = { pane = 12, session = 1, kind = "agent", state = "idle", title = 
 local agents = { target, other }
 local focused, locked, draft, closeMode, closedPane, launch = 11, false, "", nil, nil, nil
 local editorPath, toastTitle = "dock/composer/composer/line/input", nil
-local picker, choose
 local cx = {
 	agents = { list = function() return agents end },
 	session = {
@@ -57,10 +59,6 @@ local cx = {
 		if closeMode == "dialog" then return end
 		closedPane = focused
 		agents = { other }
-	end,
-	pick = function(_, opts)
-		picker = opts.items
-		return { next = function(_, callback) choose = callback end }
 	end,
 	toast = function(_, _, title) toastTitle = title end,
 }
