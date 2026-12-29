@@ -216,6 +216,9 @@ end
 -- A title event can arrive before omp creates or rewrites the header. Coalesce
 -- events, then retry only the affected pane, never guess an ID from its title.
 local expected, afterScan, retryTimer = {}, nil, nil
+-- Panes that began a turn, with the Later marks at that moment, until a scan
+-- confirms their session: /new and /resume can leave the cached id out of date.
+local turns = {}
 local function scan()
 	if scanning then
 		scanPending = true
@@ -240,6 +243,15 @@ local function scan()
 			if not parsed then warn("parse sessions", problem) end
 		else
 			warn("scan sessions", result.stderr)
+		end
+		if parsed and not scanPending then
+			-- Running a session brings it back from Later. A mark made since the
+			-- turn began ("Save for later when done") stays.
+			for key, marked in turns do
+				local id = paneIds[key]
+				if id and later[id] and later[id] == marked[id] then setLater(id, false) end
+			end
+			turns = {}
 		end
 		if scanPending then
 			scanPending = false
@@ -411,8 +423,7 @@ local function groupOf(row)
 	return "idle"
 end
 
--- A Later session shows under Working or Needs you during a turn. The mark
--- stays, so it returns to Later when the turn ends.
+-- A session marked during its turn moves to Later when the turn ends.
 local function isBusy(row)
 	return row.state == "working" or row.state == "waiting_input"
 end
@@ -432,7 +443,7 @@ end
 local function laterItem(row)
 	local busy = isBusy(row)
 	if row.later then
-		return { id = "unlater=" .. row.id, label = if busy then "Don't return to Later" else "Back to active" }
+		return { id = "unlater=" .. row.id, label = if busy then "Don't save for later" else "Back to active" }
 	end
 	return { id = "later=" .. row.id, label = if busy then "Save for later when done" else "Save for later" }
 end
@@ -1116,6 +1127,10 @@ tern.on("agent_state", function(ev, cx)
 	else
 		-- A new turn clears the last one's result; going idle keeps it (agent_finished may come first).
 		local busy = ev.new == "working" or ev.new == "waiting_input"
+		if busy and ev.old == "idle" then
+			turns[key] = table.clone(later)
+			scan()
+		end
 		local old = marks[key]
 		marks[key] = { since = os.time(), result = if busy or not old then nil else old.result }
 	end

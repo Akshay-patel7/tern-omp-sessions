@@ -27,9 +27,9 @@ Search includes folded groups, Later, and saved sessions older than a week. It s
 
 ## Save it for later
 
-Right-click a session and choose **Save for later**, or press **⌥⇧⌘L** in the session itself. It moves to **Later** and stays there, even after you close its tab, until you choose **Back to active**.
+Right-click a session and choose **Save for later**, or press **⌥⇧⌘L** in the session itself. It moves to **Later** and stays there, even after you close its tab, until you use it again or choose **Back to active**.
 
-If a Later session starts working, it moves to **Working**, or to **Needs you** if it asks a question. It returns to **Later** when its turn ends. To keep it out of Later, right-click it while it's running and choose **Don't return to Later**.
+Opening a Later session leaves it in Later. Once it starts working it leaves for good: it shows under **Working**, or **Needs you** if it asks a question, and ends up in **Idle**. To set a session aside again while it's running, right-click it and choose **Save for later when done**.
 
 <p align="center">
   <img src="docs/menu.png" alt="Right-clicking a session shows Go to session, Save for later and Copy" width="454">

@@ -180,23 +180,69 @@ end
 agents = { target }
 disk.panes["11"] = "a"
 installHistory(disk)
-setLater("a", true)
-for _, step in {
-	{ "idle", "later", "Back to active" },
-	{ "working", "working", "Don't return to Later" },
-	{ "waiting_input", "waiting", "Don't return to Later" },
-	{ "idle", "later", "Back to active" },
-} do
-	target.state = step[1]
-	local where, label = place()
-	check(where == step[2] and label == step[3] and later.a, "Later session while " .. step[1] .. " shows under " .. step[2])
+scans = {}
+scanning, scanPending = false, false
+local function turnTo(state)
+	local old = target.state
+	target.state = state
+	events.agent_state({ pane = 11, old = old, new = state }, cx)
 end
-target.state = "working"
-events.canvas_action({ act = "unlater", value = "a" }, cx)
-local where, label = place()
-check(where == "working" and label == "Save for later when done", "Unmarking a running session keeps it in Working")
+local function settle()
+	while #scans > 0 do finishScan(disk) end
+end
 target.state = "idle"
-check(place() == "idle", "An unmarked session finishes in Idle")
+setLater("a", true)
+later.b = 1
+turnTo("idle")
+settle()
+local where, label = place()
+check(where == "later" and label == "Back to active", "A Later session that only opens stays in Later")
+
+turnTo("working")
+settle()
+where, label = place()
+check(where == "working" and label == "Save for later when done" and not store.later.a, "Starting a turn takes a session out of Later")
+check(later.b, "Another session's mark is untouched")
+turnTo("waiting_input")
+check(place() == "waiting", "A question shows under Needs you")
+turnTo("working")
+turnTo("idle")
+settle()
+check(place() == "idle", "A session used from Later finishes in Idle")
+
+-- Saved before the turn's scan finishes, within the same second.
+turnTo("working")
+events.canvas_action({ act = "later", value = "a" }, cx)
+settle()
+where, label = place()
+check(where == "working" and label == "Don't save for later", "Saving a running session keeps it in Working")
+turnTo("waiting_input")
+turnTo("working")
+turnTo("idle")
+settle()
+check(place() == "later", "A session saved during its turn finishes in Later, even after a question")
+
+-- /new put session b in the pane, but the cache still says a.
+turnTo("working")
+disk.panes["11"] = "b"
+settle()
+check(later.a and not later.b, "After /new, only the session that ran leaves Later")
+turnTo("idle")
+disk.panes["11"] = "a"
+settle()
+check(later.a, "Switching back without a turn keeps the mark")
+
+-- A scan already running when the turn starts has old pane data.
+disk.panes["11"] = "b"
+scan()
+turnTo("working")
+finishScan({ history = disk.history, panes = { ["11"] = "a" } })
+check(later.a, "A scan from before the turn can't clear a mark")
+settle()
+turnTo("idle")
+disk.panes["11"] = "a"
+settle()
+setLater("a", false)
 
 -- Panel width. Tab 1 is [omp 11]; tab 2 is [omp 21 | browser 22]; 99 is the panel.
 local function leaf(pane) return { pane = pane } end
