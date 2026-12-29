@@ -3,8 +3,8 @@
 -- grouped by what each needs from you. Click a row to go to that session.
 --
 -- Tern panes belong to one tab, so the panel follows you: whenever another tab
--- is shown it moves there, full height on the left. The follow and sizing
--- approach is adapted from Overseer (github.com/mmnavarr/overseer, MIT).
+-- is shown it moves there, full height on the left. The follow approach is
+-- adapted from Overseer (github.com/mmnavarr/overseer, MIT).
 --
 -- Tern gives each window callback 50 ms, cx calls included, and pauses a hook
 -- that runs over. Keep drawing separate from layout changes.
@@ -17,7 +17,7 @@ local OWNER = tern.plugin.id
 local DEFAULT_SHARE = 0.22
 local IDLE_REFRESH_MS = 30000
 
--- The panel's share of the tab's width; the width you leave it at travels with it.
+-- The panel's share of the tab's width: what you last dragged it to, in any tab.
 local share = tonumber(tern.kv.get("panel-share")) or DEFAULT_SHARE
 -- Whether you want the panel shown; it comes back after vanishing with its tab.
 local wantPanel = tern.kv.get("panel-open") == true
@@ -87,40 +87,44 @@ local function firstLeaf(tree, skip)
 	return firstLeaf(tree[1], skip) or firstLeaf(tree[2], skip)
 end
 
--- The pane's share of the tab's width while it sits on the left edge, else nil.
--- A split's `ratio` is its first (left) child's share.
-local function leftShare(cx, tab, pane)
-	local layout = cx.session:layout(tab)
-	local node = layout and layout.root
-	local result = 1
+-- The split whose divider sets the pane's width while it sits on the left edge,
+-- and the share of the tab that split spans; nil elsewhere. In a tab that was
+-- already split, the panel shares the left column: [[panel | omp] | browser].
+local function widthSplit(root, pane)
+	local node, split, span = root, nil, 1
 	while node and not node.pane do
 		if node.split == "right" then
 			if not hasPane(node[1], pane) then return nil end
-			result *= node.ratio
-			node = node[1]
-		elseif hasPane(node[1], pane) then
-			node = node[1]
+			if split then span *= split.ratio end
+			split, node = node, node[1]
 		else
-			node = node[2]
+			node = if hasPane(node[1], pane) then node[1] else node[2]
 		end
 	end
-	if node and node.pane == pane then return result end
+	if node and node.pane == pane then return split, span end
 	return nil
 end
 
--- Tern resizes in cells, and a hidden tab's cells differ from the shown one's,
--- so steer by the ratio: step, see how far it moved, correct.
-local function sizeTo(cx, tab, pane, want)
-	local current = leftShare(cx, tab, pane)
-	local step = if current then math.floor((want - current) * 180 + 0.5) else 0
-	for _ = 1, 8 do
-		if not current or math.abs(current - want) < 0.005 or step == 0 then return end
-		cx.layout:resize(pane, "right", step)
-		local after = leftShare(cx, tab, pane)
-		if not after or after == current then return end
-		step = math.floor((want - after) * step / (after - current) + 0.5)
-		current = after
-	end
+local function shapeOf(node)
+	if not node then return "" end
+	if node.pane then return tostring(node.pane) end
+	return node.split .. "(" .. shapeOf(node[1]) .. "," .. shapeOf(node[2]) .. ")"
+end
+
+-- Gives the panel its share of the tab. Closing a pane collapses its split and
+-- can leave the panel far wider, so this runs again whenever the tab's panes
+-- change, and only then: a divider being dragged must not be pulled back.
+local sizedShape = nil
+local function keepWidth(cx, tab, pane)
+	local layout = cx.session:layout(tab)
+	if not layout then return end
+	local shape = tab .. ":" .. shapeOf(layout.root)
+	if shape == sizedShape then return end
+	sizedShape = shape
+	local split, span = widthSplit(layout.root, pane)
+	if not split then return end
+	local ratio = math.min(share / span, 0.9)
+	if math.abs(split.ratio - ratio) > 0.005 then cx.layout:set_ratio(tab, split.id, ratio) end
 end
 
 local function shownTab(cx)
@@ -637,21 +641,11 @@ local function pin(cx, tab)
 	local layout = cx.session:layout(tab)
 	if not layout then return end
 	local from = cx.session:tab_of(pane)
-	if from == tab and firstLeaf(layout.root) == pane then
-		panelTab = tab
-		return
+	if from ~= tab or firstLeaf(layout.root) ~= pane then
+		local target = firstLeaf(layout.root, pane)
+		if not target or not cx.layout:move(pane, target, "left", { focus = false }) then return end
 	end
-	local target = firstLeaf(layout.root, pane)
-	if not target then return end
-	if from then
-		local current = leftShare(cx, from, pane)
-		if current and current < 1 and math.abs(current - share) > 0.01 then
-			share = math.clamp(current, 0.12, 0.5)
-			tern.kv.set("panel-share", share)
-		end
-	end
-	if not cx.layout:move(pane, target, "left", { focus = false }) then return end
-	sizeTo(cx, tab, pane, share)
+	keepWidth(cx, tab, pane)
 	panelTab = tab
 end
 
@@ -672,7 +666,7 @@ local function openPanel(cx, tab)
 	slotPane, panelTab = pane, tab
 	renderedPane, renderedSig = pane, signature(data, now)
 	-- `ratio` is a share of the split it opened in, which may be one column of the tab.
-	if tab then sizeTo(cx, tab, pane, share) end
+	if tab then keepWidth(cx, tab, pane) end
 	return pane
 end
 
@@ -1045,6 +1039,16 @@ tern.on("canvas_action", function(ev, cx)
 		return true
 	end
 	return false
+end)
+
+-- Fires only for your own drag or resize command, never for a layout change.
+tern.on("split_resized", function(ev, cx)
+	local layout = slotPane and cx.session:layout(ev.tab)
+	if not layout then return end
+	local split, span = widthSplit(layout.root, slotPane)
+	if not split or split.id ~= ev.split then return end
+	share = math.clamp(span * split.ratio, 0.12, 0.5)
+	tern.kv.set("panel-share", share)
 end)
 
 tern.on("window_start", function(_cx) soon() end)

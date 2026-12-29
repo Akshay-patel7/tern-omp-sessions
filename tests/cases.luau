@@ -197,3 +197,40 @@ local where, label = place()
 check(where == "working" and label == "Save for later when done", "Unmarking a running session keeps it in Working")
 target.state = "idle"
 check(place() == "idle", "An unmarked session finishes in Idle")
+
+-- Panel width. Tab 1 is [omp 11]; tab 2 is [omp 21 | browser 22]; 99 is the panel.
+local function leaf(pane) return { pane = pane } end
+local function right(id, ratio, a, b) return { id = id, split = "right", ratio = ratio, a, b } end
+local trees = { right(1, 0.22, leaf(99), leaf(11)), right(2, 0.5, leaf(21), leaf(22)) }
+local panelIn = 1
+cx.session.layout = function(_, tab) return trees[tab] and { root = trees[tab] } end
+cx.session.pane = function(_, pane) return { pane = pane } end
+cx.session.tab_of = function(_, pane) return if pane == 99 then panelIn else nil end
+cx.layout.set_ratio = function(_, tab, id, ratio)
+	local function visit(node)
+		if node.id == id then node.ratio = ratio end
+		if node.split then visit(node[1]) visit(node[2]) end
+	end
+	visit(trees[tab])
+	return true
+end
+cx.layout.move = function()
+	trees = { leaf(11), right(2, 0.5, right(3, 0.5, leaf(99), leaf(21)), leaf(22)) }
+	panelIn = 2
+	return true
+end
+local function near(a, b) return math.abs(a - b) < 0.001 end
+slotPane, share, sizedShape = 99, 0.22, nil
+pin(cx, 2)
+check(near(trees[2][1].ratio * 0.5, 0.22), "The panel keeps its width in a tab split with a browser")
+trees[2] = right(3, 0.44, leaf(99), leaf(21))
+pin(cx, 2)
+check(near(trees[2].ratio, 0.22) and near(share, 0.22), "Closing the browser doesn't widen the panel or its saved width")
+trees[2].ratio = 0.3
+pin(cx, 2)
+check(near(trees[2].ratio, 0.3), "A divider mid-drag isn't pulled back")
+events.split_resized({ tab = 2, split = 3, ratio = 0.3 }, cx)
+check(near(share, 0.3) and near(store["panel-share"], 0.3), "Dragging the panel's edge saves its width")
+trees[2] = right(3, 0.6, leaf(99), right(4, 0.7, leaf(21), leaf(22)))
+events.split_resized({ tab = 2, split = 4, ratio = 0.7 }, cx)
+check(near(share, 0.3), "Dragging another divider leaves the saved width alone")
